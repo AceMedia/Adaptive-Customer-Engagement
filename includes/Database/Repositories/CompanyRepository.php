@@ -193,7 +193,8 @@ final class CompanyRepository {
 
 		$wpdb->query(
 			$wpdb->prepare(
-				'UPDATE ' . Schema::table_name( 'companies' ) . ' SET total_sessions = total_sessions + 1, total_events = total_events + %d, last_seen = %s, updated_at = %s WHERE id = %d',
+				'UPDATE %i SET total_sessions = total_sessions + 1, total_events = total_events + %d, last_seen = %s, updated_at = %s WHERE id = %d',
+				Schema::table_name( 'companies' ),
 				max( 0, $event_count ),
 				current_time( 'mysql', true ),
 				current_time( 'mysql', true ),
@@ -208,7 +209,8 @@ final class CompanyRepository {
 
 		$wpdb->query(
 			$wpdb->prepare(
-				'UPDATE ' . Schema::table_name( 'companies' ) . ' SET total_sessions = total_sessions - LEAST(total_sessions, 1), total_events = total_events - LEAST(total_events, %d), updated_at = %s WHERE id = %d',
+				'UPDATE %i SET total_sessions = total_sessions - LEAST(total_sessions, 1), total_events = total_events - LEAST(total_events, %d), updated_at = %s WHERE id = %d',
+				Schema::table_name( 'companies' ),
 				max( 0, $event_count ),
 				current_time( 'mysql', true ),
 				$company_id
@@ -258,7 +260,8 @@ final class CompanyRepository {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'companies' ) . ' WHERE id = %d LIMIT 1',
+				'SELECT * FROM %i WHERE id = %d LIMIT 1',
+				Schema::table_name( 'companies' ),
 				$company_id
 			),
 			ARRAY_A
@@ -280,10 +283,12 @@ final class CompanyRepository {
 		$params[]         = $limit;
 		$params[]         = $offset;
 
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'companies' ) . ' ' . $filter_fragments['where'] . ' ORDER BY last_seen DESC, total_sessions DESC, total_events DESC LIMIT %d OFFSET %d',
-				$params
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
+				'SELECT * FROM %i ' . $filter_fragments['where'] . ' ORDER BY last_seen DESC, total_sessions DESC, total_events DESC LIMIT %d OFFSET %d',
+				array_merge( array( Schema::table_name( 'companies' ) ), $params )
 			),
 			ARRAY_A
 		);
@@ -313,6 +318,7 @@ final class CompanyRepository {
 		$query            = 'SELECT COUNT(*) FROM ' . Schema::table_name( 'companies' ) . ' ' . $filter_fragments['where'];
 		$total            = empty( $filter_fragments['params'] )
 			? $wpdb->get_var( $query ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 			: $wpdb->get_var( $wpdb->prepare( $query, $filter_fragments['params'] ) );
 
 		return (int) $total;

@@ -1,5 +1,6 @@
 <?php
 /** Dry-run-first maintenance for historical provider JSON. */
+defined( 'ABSPATH' ) || exit;
 if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
 	return;
 }
@@ -33,16 +34,34 @@ $ace_counts = array();
 foreach ( array( 'enrichment_cache' => array( 'response', 'provider' ), 'companies' => array( 'source_payload', 'source_provider' ) ) as $ace_suffix => $ace_columns ) {
 	$ace_table = $wpdb->prefix . 'ace_' . $ace_suffix;
 	$ace_after_id = 'companies' === $ace_suffix ? $ace_options['company-after-id'] : $ace_options['cache-after-id'];
-	$ace_where = 'companies' === $ace_suffix ? 'source_payload IS NOT NULL' : 'provider IN (%s, %s, %s)';
-	$ace_params = 'companies' === $ace_suffix
-		? array( $ace_after_id, $ace_options['limit'] )
-		: array( $ace_after_id, 'ipregistry', 'ipinfo', 'keyless', $ace_options['limit'] );
-	$ace_rows = $wpdb->get_results(
-		$wpdb->prepare(
-			"SELECT id, {$ace_columns[0]} AS payload, {$ace_columns[1]} AS source FROM {$ace_table} WHERE id > %d AND {$ace_where} ORDER BY id ASC LIMIT %d",
-			$ace_params
-		), ARRAY_A
-	);
+	if ( 'companies' === $ace_suffix ) {
+		$ace_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id, %i AS payload, %i AS source FROM %i WHERE id > %d AND source_payload IS NOT NULL ORDER BY id ASC LIMIT %d',
+				$ace_columns[0],
+				$ace_columns[1],
+				$ace_table,
+				$ace_after_id,
+				$ace_options['limit']
+			),
+			ARRAY_A
+		);
+	} else {
+		$ace_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id, %i AS payload, %i AS source FROM %i WHERE id > %d AND provider IN (%s, %s, %s) ORDER BY id ASC LIMIT %d',
+				$ace_columns[0],
+				$ace_columns[1],
+				$ace_table,
+				$ace_after_id,
+				'ipregistry',
+				'ipinfo',
+				'keyless',
+				$ace_options['limit']
+			),
+			ARRAY_A
+		);
+	}
 	if ( ! is_array( $ace_rows ) || '' !== (string) $wpdb->last_error ) {
 		WP_CLI::error( 'Could not read the ' . $ace_suffix . ' batch. No cursor was advanced.' );
 	}

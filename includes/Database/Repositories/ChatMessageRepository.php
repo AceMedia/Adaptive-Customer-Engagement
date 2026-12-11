@@ -61,7 +61,8 @@ final class ChatMessageRepository {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'chat_messages' ) . ' WHERE id = %d LIMIT 1',
+				'SELECT * FROM %i WHERE id = %d LIMIT 1',
+				Schema::table_name( 'chat_messages' ),
 				$message_id
 			),
 			ARRAY_A
@@ -81,7 +82,8 @@ final class ChatMessageRepository {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'chat_messages' ) . ' WHERE conversation_id = %d ORDER BY id ASC',
+				'SELECT * FROM %i WHERE conversation_id = %d ORDER BY id ASC',
+				Schema::table_name( 'chat_messages' ),
 				$conversation_id
 			),
 			ARRAY_A
@@ -107,7 +109,8 @@ final class ChatMessageRepository {
 
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM ' . Schema::table_name( 'chat_messages' ) . ' WHERE conversation_id = %d AND message_role = %s AND created_at > %s',
+				'SELECT COUNT(*) FROM %i WHERE conversation_id = %d AND message_role = %s AND created_at > %s',
+				Schema::table_name( 'chat_messages' ),
 				$conversation_id,
 				sanitize_key( $role ),
 				sanitize_text_field( $since )
@@ -127,7 +130,8 @@ final class ChatMessageRepository {
 		$limit = max( 1, min( 6, $limit ) );
 		$rows  = $wpdb->get_col(
 			$wpdb->prepare(
-				'SELECT message_text FROM ' . Schema::table_name( 'chat_messages' ) . ' WHERE message_role = %s AND message_text IS NOT NULL AND message_text != %s ORDER BY id DESC LIMIT 500',
+				'SELECT message_text FROM %i WHERE message_role = %s AND message_text IS NOT NULL AND message_text != %s ORDER BY id DESC LIMIT 500',
+				Schema::table_name( 'chat_messages' ),
 				'user',
 				''
 			)

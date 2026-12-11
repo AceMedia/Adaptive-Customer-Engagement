@@ -1388,6 +1388,7 @@ final class AdminController {
 
 		if ( '' === $latest_user_text ) {
 			return array(
+				/* translators: %s: name of the person taking over the chat. */
 				sprintf( __( 'Thanks for your message — %s is picking this up now. How can I help further?', 'adaptive-customer-engagement' ), $agent_name ),
 				__( 'I can help with product details, availability, or the next best option if you tell me what you need.', 'adaptive-customer-engagement' ),
 				__( 'Could you tell me a bit more about what you are looking for so I can point you in the right direction?', 'adaptive-customer-engagement' ),
@@ -1516,6 +1517,7 @@ final class AdminController {
 				'' !== $site_summary ? lcfirst( rtrim( $site_summary, '.' ) ) . '.' : __( 'I am checking the most relevant details for you now.', 'adaptive-customer-engagement' )
 			),
 			'' !== $session_summary
+				/* translators: %s: summary of products the visitor looked at. */
 				? sprintf( __( 'I can see some related product interest already: %s', 'adaptive-customer-engagement' ), rtrim( $session_summary, '.' ) . '.' )
 				: __( 'I can help narrow this down if you tell me which product, size, or use case you have in mind.', 'adaptive-customer-engagement' ),
 			__( 'If you would like, I can recommend the most suitable option and explain why it fits what you need.', 'adaptive-customer-engagement' ),
@@ -5561,8 +5563,8 @@ final class AdminController {
 			return false;
 		}
 
-		return false !== strpos( $role_arn, ':role/aws-service-role/lexv2.amazonaws.com/' )
-			|| false !== strpos( $role_arn, ':role/aws-service-role/channels.lexv2.amazonaws.com/' )
+		return false !== strpos( $role_arn, ':role/aws-service-role/lexv2.amazonaws.com/' ) // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- matches an AWS IAM role ARN, not a loaded asset.
+			|| false !== strpos( $role_arn, ':role/aws-service-role/channels.lexv2.amazonaws.com/' ) // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- matches an AWS IAM role ARN, not a loaded asset.
 			|| false !== strpos( $role_arn, 'AWSServiceRoleForLexV2' );
 	}
 
@@ -5796,8 +5798,11 @@ final class AdminController {
 			array(
 				$question,
 				$plain,
+				/* translators: %s: page or product title. */
 				'' !== $title ? sprintf( __( 'Tell me about %s', 'adaptive-customer-engagement' ), $title ) : '',
+				/* translators: %s: page or product title. */
 				'' !== $title ? sprintf( __( 'I need help with %s', 'adaptive-customer-engagement' ), $title ) : '',
+				/* translators: %s: page or product title. */
 				'' !== $title ? sprintf( __( 'What is %s?', 'adaptive-customer-engagement' ), $title ) : '',
 			)
 		);
@@ -5894,7 +5899,7 @@ final class AdminController {
 	}
 
 	private function stream_csv( string $filename, array $columns, array $rows ): void {
-		$stream = fopen( 'php://temp', 'r+' );
+		$stream = fopen( 'php://temp', 'r+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- in-memory stream for fputcsv(), not a file on disk.
 
 		if ( false === $stream ) {
 			wp_die( esc_html__( 'The export file could not be created.', 'adaptive-customer-engagement' ), 500 );
@@ -5915,13 +5920,13 @@ final class AdminController {
 
 		rewind( $stream );
 		$csv = stream_get_contents( $stream );
-		fclose( $stream );
+		fclose( $stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the in-memory stream above.
 
 		nocache_headers();
 		header( 'Content-Type: text/csv; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename=' . sanitize_file_name( $filename ) );
 
-		echo is_string( $csv ) ? $csv : '';
+		echo is_string( $csv ) ? $csv : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- text/csv download body; cells are neutralised by neutralize_csv_value() and HTML escaping would corrupt the file.
 		exit;
 	}
 }

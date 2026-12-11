@@ -135,7 +135,8 @@ final class ChatConversationRepository {
 
 		$wpdb->query(
 			$wpdb->prepare(
-				'UPDATE ' . Schema::table_name( 'chat_conversations' ) . ' SET message_count = message_count + 1, user_message_count = user_message_count + %d, assistant_message_count = assistant_message_count + %d, operator_message_count = operator_message_count + %d, model = %s, last_message_at = %s, updated_at = %s WHERE id = %d',
+				'UPDATE %i SET message_count = message_count + 1, user_message_count = user_message_count + %d, assistant_message_count = assistant_message_count + %d, operator_message_count = operator_message_count + %d, model = %s, last_message_at = %s, updated_at = %s WHERE id = %d',
+				Schema::table_name( 'chat_conversations' ),
 				'user' === $role ? 1 : 0,
 				'assistant' === $role ? 1 : 0,
 				'operator' === $role ? 1 : 0,
@@ -512,7 +513,8 @@ final class ChatConversationRepository {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'chat_conversations' ) . ' WHERE conversation_uuid = %s LIMIT 1',
+				'SELECT * FROM %i WHERE conversation_uuid = %s LIMIT 1',
+				Schema::table_name( 'chat_conversations' ),
 				$conversation_uuid
 			),
 			ARRAY_A
@@ -534,6 +536,7 @@ final class ChatConversationRepository {
 		$query            = 'SELECT COUNT(DISTINCT cc.id) FROM ' . Schema::table_name( 'chat_conversations' ) . ' cc LEFT JOIN ' . Schema::table_name( 'companies' ) . ' c ON c.id = cc.company_id ' . $filter_fragments['where'];
 		$total            = empty( $filter_fragments['params'] )
 			? $wpdb->get_var( $query ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 			: $wpdb->get_var( $wpdb->prepare( $query, $filter_fragments['params'] ) );
 
 		return (int) $total;
@@ -570,6 +573,7 @@ final class ChatConversationRepository {
 		$params[]          = $limit;
 		$params[]          = $offset;
 
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT cc.*, c.name AS company_name, c.domain AS company_domain, u.display_name AS owner_name,
@@ -749,6 +753,7 @@ final class ChatConversationRepository {
 
 		$rows = empty( $params )
 			? $wpdb->get_results( $query, ARRAY_A ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 			: $wpdb->get_results( $wpdb->prepare( $query, $params ), ARRAY_A );
 
 		return is_array( $rows ) ? $rows : array();
@@ -784,7 +789,7 @@ final class ChatConversationRepository {
 			ORDER BY cc.last_message_at DESC
 			LIMIT 30";
 
-		$rows = $wpdb->get_results( $wpdb->prepare( $query, $since ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( $wpdb->prepare( $query, $since ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 
 		return is_array( $rows ) ? $rows : array();
 	}

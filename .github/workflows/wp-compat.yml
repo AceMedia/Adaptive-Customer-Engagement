@@ -19,7 +19,7 @@ jobs:
   qa:
     uses: AceMedia/Ace-Plugin-QA/.github/workflows/plugin-qa.yml@b1627802aa73f60ed95aee1d3858d620a5b18d46
     with:
-      build: mkdir -p dist && git archive --format=zip --prefix=Adaptive-Customer-Engagement/ -o dist/adaptive-customer-engagement.zip HEAD
+      build: mkdir -p dist && git archive --format=zip --prefix=adaptive-customer-engagement/ -o dist/adaptive-customer-engagement.zip HEAD
       zip: dist/adaptive-customer-engagement.zip
       wp: ${{ inputs.wp || '' }}
       qa-ref: b1627802aa73f60ed95aee1d3858d620a5b18d46

@@ -25,7 +25,16 @@ class AceScrubFixtureDb {
 	);
 	public function prepare( $query, ...$values ) {
 		if ( 1 === count( $values ) && is_array( $values[0] ) ) { $values = $values[0]; }
-		return vsprintf( $query, array_map( static function ( $value ) { return is_int( $value ) ? $value : "'" . $value . "'"; }, $values ) );
+		$index = 0;
+		return preg_replace_callback(
+			'/%([idsf])/',
+			static function ( $m ) use ( $values, &$index ) {
+				$value = $values[ $index++ ] ?? '';
+				if ( 'i' === $m[1] ) { return '`' . $value . '`'; }
+				return is_int( $value ) ? (string) $value : "'" . $value . "'";
+			},
+			$query
+		);
 	}
 	public function get_results( $query, $format ) {
 		if ( $this->fail_read ) { $this->last_error = 'forced'; return array(); }

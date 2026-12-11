@@ -37,7 +37,8 @@ final class NumberRepository {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'numbers' ) . ' WHERE is_active = 1 AND source_value != %s ORDER BY is_default ASC, priority ASC, id DESC',
+				'SELECT * FROM %i WHERE is_active = 1 AND source_value != %s ORDER BY is_default ASC, priority ASC, id DESC',
+				Schema::table_name( 'numbers' ),
 				self::SAMPLE_MARKER
 			),
 			ARRAY_A
@@ -57,7 +58,8 @@ final class NumberRepository {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'numbers' ) . ' WHERE id = %d LIMIT 1',
+				'SELECT * FROM %i WHERE id = %d LIMIT 1',
+				Schema::table_name( 'numbers' ),
 				$number_id
 			),
 			ARRAY_A
@@ -77,7 +79,8 @@ final class NumberRepository {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'numbers' ) . ' WHERE amazon_connect_phone_number_id = %s LIMIT 1',
+				'SELECT * FROM %i WHERE amazon_connect_phone_number_id = %s LIMIT 1',
+				Schema::table_name( 'numbers' ),
 				$phone_number_id
 			),
 			ARRAY_A
@@ -97,7 +100,8 @@ final class NumberRepository {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'numbers' ) . ' WHERE e164_number = %s LIMIT 1',
+				'SELECT * FROM %i WHERE e164_number = %s LIMIT 1',
+				Schema::table_name( 'numbers' ),
 				$e164_number
 			),
 			ARRAY_A

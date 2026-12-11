@@ -89,7 +89,9 @@ final class AgentSurface {
 		$bot  = $this->bot_name();
 		$defs = array(
 			'ask'               => array(
+				/* translators: %s: assistant name. */
 				'label'       => sprintf( __( 'Ask %s', 'adaptive-customer-engagement' ), $bot ),
+				/* translators: %s: assistant name. */
 				'description' => sprintf( __( 'Ask %s a question in plain language about the company, products, sizes, prices, delivery or how to order. Returns the answer, supporting sources and, when a product was chosen, ready-made basket links.', 'adaptive-customer-engagement' ), $bot ),
 				'input'       => array( 'type' => 'object', 'properties' => array( 'question' => $str( 'The question, as the visitor would type it.' ), 'page_url' => $str( 'Optional: the page the visitor is looking at, so "this one" is understood.' ) ), 'required' => array( 'question' ) ),
 				'output'      => array( 'type' => 'object', 'properties' => array( 'answer' => $str( 'Plain-text answer.' ), 'sources' => $list, 'basket_links' => $list ) ),
@@ -280,6 +282,7 @@ final class AgentSurface {
 			return new \WP_Error( 'ace_agent_not_purchasable', __( 'That product cannot be bought online. Ask for a quote instead.', 'adaptive-customer-engagement' ) );
 		}
 		if ( ! empty( $resolved['error'] ) ) {
+			/* translators: %s: name of the unavailable option. */
 			return new \WP_Error( 'ace_agent_' . sanitize_key( (string) $resolved['error'] ), sprintf( __( '%s is not available right now.', 'adaptive-customer-engagement' ), (string) ( $resolved['name'] ?? 'That option' ) ) );
 		}
 		if ( ! empty( $resolved['needs_more'] ) ) {
@@ -399,6 +402,7 @@ final class AgentSurface {
 			self::MCP_NS,
 			self::MCP_ROUTE,
 			sprintf( '%s (%s)', $this->bot_name(), get_bloginfo( 'name' ) ),
+			/* translators: 1: site name, 2: URL of the MCP declaration, 3: optional product configuration clause. */
 			sprintf( __( 'Public assistant for %1$s: ask questions, search the site, look up pages or products%3$s, leave contact details. No account needed. Declaration at %2$s', 'adaptive-customer-engagement' ), get_bloginfo( 'name' ), home_url( '/.well-known/mcp.json' ), function_exists( 'wc_get_product' ) ? __( ', configure products and get a basket link', 'adaptive-customer-engagement' ) : '' ),
 			'v' . ( defined( 'ACE_ADAPTIVE_CUSTOMER_ENGAGEMENT_PLUGIN_VERSION' ) ? ACE_ADAPTIVE_CUSTOMER_ENGAGEMENT_PLUGIN_VERSION : '1' ),
 			array( '\\WP\\MCP\\Transport\\HttpTransport' ),
@@ -484,6 +488,7 @@ final class AgentSurface {
 		}
 		return array(
 			'name'        => sprintf( '%s (%s)', $this->bot_name(), get_bloginfo( 'name' ) ),
+			/* translators: %s: site name. */
 			'description' => sprintf( __( 'Public assistant for %s. No account needed.', 'adaptive-customer-engagement' ), get_bloginfo( 'name' ) ),
 			'site'        => home_url( '/' ),
 			'mcp'         => array( 'transport' => 'http', 'endpoint' => rest_url( self::MCP_NS . '/' . self::MCP_ROUTE ), 'available' => class_exists( '\\WP\\MCP\\Transport\\HttpTransport' ) ),

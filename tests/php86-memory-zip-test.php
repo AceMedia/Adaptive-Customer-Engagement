@@ -7,6 +7,7 @@ define('ACE_ADAPTIVE_CUSTOMER_ENGAGEMENT_PLUGIN_DIR', $root . '/');
 class WP_Error { private $code; public function __construct($code, ...$unused) {$this->code=$code;} public function get_error_code(){return $this->code;} }
 function __($value, $domain='') {return $value;}
 function wp_json_encode($value) {return json_encode($value);}
+function wp_delete_file($file) {if(is_file($file))unlink($file);}
 $temps=0; $tempFailure=false;
 function wp_tempnam($name) {global $temps,$root,$tempFailure; ++$temps; return $tempFailure ? false : tempnam($root,'zip-');}
 require dirname(__DIR__) . '/includes/AmazonConnect/Client.php';

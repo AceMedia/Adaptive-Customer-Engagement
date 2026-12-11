@@ -7,6 +7,8 @@
 
 namespace ACE\AdaptiveCustomerEngagement;
 
+defined( 'ABSPATH' ) || exit;
+
 use ACE\AdaptiveCustomerEngagement\AI\ChatClientFactory;
 use ACE\AdaptiveCustomerEngagement\AI\AgentSurface;
 use ACE\AdaptiveCustomerEngagement\AI\FrontendChatService;
@@ -498,7 +500,8 @@ final class Plugin {
 				if ( $matched > 0 ) {
 					$wpdb->query(
 						$wpdb->prepare(
-							'UPDATE ' . Schema::table_name( 'companies' ) . ' SET total_sessions = total_sessions + %d, last_seen = %s, updated_at = %s WHERE id = %d',
+							'UPDATE %i SET total_sessions = total_sessions + %d, last_seen = %s, updated_at = %s WHERE id = %d',
+							Schema::table_name( 'companies' ),
 							$matched,
 							current_time( 'mysql', true ),
 							current_time( 'mysql', true ),

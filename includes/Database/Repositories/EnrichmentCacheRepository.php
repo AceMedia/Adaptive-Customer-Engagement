@@ -25,7 +25,8 @@ final class EnrichmentCacheRepository {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT response, created_at FROM ' . Schema::table_name( 'enrichment_cache' ) . ' WHERE provider = %s AND ip_hash = %s AND expires_at >= %s LIMIT 1',
+				'SELECT response, created_at FROM %i WHERE provider = %s AND ip_hash = %s AND expires_at >= %s LIMIT 1',
+				Schema::table_name( 'enrichment_cache' ),
 				$provider,
 				$ip_hash,
 				current_time( 'mysql', true )

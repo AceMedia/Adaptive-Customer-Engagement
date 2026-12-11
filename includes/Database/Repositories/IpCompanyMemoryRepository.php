@@ -27,7 +27,8 @@ final class IpCompanyMemoryRepository {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'ip_company_memory' ) . ' WHERE ip_hash = %s LIMIT 1',
+				'SELECT * FROM %i WHERE ip_hash = %s LIMIT 1',
+				Schema::table_name( 'ip_company_memory' ),
 				$ip_hash
 			),
 			ARRAY_A

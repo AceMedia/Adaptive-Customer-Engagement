@@ -118,7 +118,7 @@ final class FormSubmissionRepository {
 	public function count(): int {
 		global $wpdb;
 
-		return (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Schema::table_name( 'form_submissions' ) );
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', Schema::table_name( 'form_submissions' ) ) );
 	}
 
 	/**
@@ -132,7 +132,8 @@ final class FormSubmissionRepository {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'form_submissions' ) . ' WHERE session_id = %d ORDER BY created_at DESC',
+				'SELECT * FROM %i WHERE session_id = %d ORDER BY created_at DESC',
+				Schema::table_name( 'form_submissions' ),
 				$session_id
 			),
 			ARRAY_A
@@ -144,7 +145,7 @@ final class FormSubmissionRepository {
 	/** Return one submission for an authenticated download. */
 	public function get( int $id ): ?array {
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Schema::table_name( 'form_submissions' ) . ' WHERE id = %d', $id ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', Schema::table_name( 'form_submissions' ), $id ), ARRAY_A );
 		if ( ! is_array( $row ) ) {
 			return null;
 		}

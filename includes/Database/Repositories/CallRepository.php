@@ -30,7 +30,8 @@ final class CallRepository {
 
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM ' . Schema::table_name( 'calls' ) . ' WHERE started_at >= %s AND started_at < %s',
+				'SELECT COUNT(*) FROM %i WHERE started_at >= %s AND started_at < %s',
+				Schema::table_name( 'calls' ),
 				$bounds['start'],
 				$bounds['end']
 			)
@@ -72,6 +73,7 @@ final class CallRepository {
 
 		$total = empty( $filter_fragments['params'] )
 			? $wpdb->get_var( $query ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 			: $wpdb->get_var( $wpdb->prepare( $query, $filter_fragments['params'] ) );
 
 		return (int) $total;
@@ -148,7 +150,8 @@ final class CallRepository {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'calls' ) . ' WHERE amazon_contact_id = %s LIMIT 1',
+				'SELECT * FROM %i WHERE amazon_contact_id = %s LIMIT 1',
+				Schema::table_name( 'calls' ),
 				$contact_id
 			),
 			ARRAY_A
@@ -258,6 +261,7 @@ final class CallRepository {
 		$query            = 'SELECT COUNT(*) FROM ' . Schema::table_name( 'calls' ) . ' c ' . $filter_fragments['where'];
 		$total            = empty( $filter_fragments['params'] )
 			? $wpdb->get_var( $query ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 			: $wpdb->get_var( $wpdb->prepare( $query, $filter_fragments['params'] ) );
 
 		return (int) $total;
@@ -283,6 +287,7 @@ final class CallRepository {
 		$params[]         = $limit;
 		$params[]         = $offset;
 
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT c.*, n.label AS number_label, s.session_uuid, co.name AS company_name
@@ -444,6 +449,7 @@ final class CallRepository {
 		$sessions  = Schema::table_name( 'sessions' );
 		$companies = Schema::table_name( 'companies' );
 
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT c.*, n.label AS number_label, s.session_uuid, co.name AS company_name

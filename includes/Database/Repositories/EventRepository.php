@@ -70,7 +70,8 @@ final class EventRepository {
 
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM ' . Schema::table_name( 'events' ) . ' WHERE occurred_at >= %s AND occurred_at < %s AND event_type = %s',
+				'SELECT COUNT(*) FROM %i WHERE occurred_at >= %s AND occurred_at < %s AND event_type = %s',
+				Schema::table_name( 'events' ),
 				$bounds['start'],
 				$bounds['end'],
 				$event_type
@@ -95,8 +96,9 @@ final class EventRepository {
 
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM ' . Schema::table_name( 'events' ) . ' WHERE ' . implode( ' AND ', $where ),
-				$params
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
+				'SELECT COUNT(*) FROM %i WHERE ' . implode( ' AND ', $where ),
+				array_merge( array( Schema::table_name( 'events' ) ), $params )
 			)
 		);
 	}
@@ -119,8 +121,9 @@ final class EventRepository {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT path, COUNT(*) AS total FROM ' . Schema::table_name( 'events' ) . ' WHERE ' . implode( ' AND ', $where ) . ' GROUP BY path ORDER BY total DESC LIMIT %d',
-				$params
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
+				'SELECT path, COUNT(*) AS total FROM %i WHERE ' . implode( ' AND ', $where ) . ' GROUP BY path ORDER BY total DESC LIMIT %d',
+				array_merge( array( Schema::table_name( 'events' ) ), $params )
 			),
 			ARRAY_A
 		);
@@ -139,7 +142,8 @@ final class EventRepository {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM ' . Schema::table_name( 'events' ) . ' WHERE session_id = %d ORDER BY occurred_at ASC, id ASC',
+				'SELECT * FROM %i WHERE session_id = %d ORDER BY occurred_at ASC, id ASC',
+				Schema::table_name( 'events' ),
 				$session_id
 			),
 			ARRAY_A
@@ -185,8 +189,9 @@ final class EventRepository {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT path, COUNT(*) AS total FROM ' . Schema::table_name( 'events' ) . ' WHERE ' . implode( ' AND ', $where ) . ' GROUP BY path ORDER BY total DESC LIMIT %d',
-				$params
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
+				'SELECT path, COUNT(*) AS total FROM %i WHERE ' . implode( ' AND ', $where ) . ' GROUP BY path ORDER BY total DESC LIMIT %d',
+				array_merge( array( Schema::table_name( 'events' ) ), $params )
 			),
 			ARRAY_A
 		);
@@ -225,6 +230,7 @@ final class EventRepository {
 
 		$params[] = $limit;
 
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT s.id, s.session_uuid, s.visitor_uuid, s.landing_path, s.referrer, s.utm_source, s.utm_campaign, s.company_confidence, s.is_bot, s.ignored, s.last_seen, c.name AS company_name,
@@ -243,6 +249,7 @@ final class EventRepository {
 			),
 			ARRAY_A
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
 		return is_array( $rows ) ? $rows : array();
 	}
@@ -423,6 +430,7 @@ final class EventRepository {
 
 		$params[] = $limit;
 
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT e.*, s.session_uuid, s.visitor_uuid, s.landing_path, s.referrer, s.utm_source, s.utm_campaign, s.company_id, s.company_confidence, s.is_bot, s.ignored, s.last_seen,
@@ -437,6 +445,7 @@ final class EventRepository {
 			),
 			ARRAY_A
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
 		return is_array( $rows ) ? $rows : array();
 	}

@@ -451,6 +451,7 @@ final class FrontendChatService {
 		foreach ( $cart_actions as $action ) {
 			$configured_price = (string) ( $action['price'] ?? '' );
 			if ( '' !== $configured_price && ! empty( $action['composite'] ) && false === strpos( $response_message, $configured_price ) ) {
+				/* translators: 1: formatted unit price, 2: quantity in the basket. */
 				$response_message = trim( $response_message ) . "\n\n" . sprintf( __( 'Price for that configuration: %1$s each (%2$d in your basket).', 'adaptive-customer-engagement' ), $configured_price, (int) ( $action['quantity'] ?? 1 ) );
 				break;
 			}

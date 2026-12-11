@@ -174,22 +174,24 @@ final class SessionRepository {
 		$params           = $filter_fragments['params'];
 		$params[]         = $limit;
 
+		// phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT
 					COALESCE(NULLIF(s.utm_source, ''), '__direct__') AS source_key,
 					COALESCE(NULLIF(s.utm_source, ''), 'Direct / none') AS source_label,
 					COUNT(*) AS total
-				FROM " . Schema::table_name( 'sessions' ) . " s
-				LEFT JOIN " . Schema::table_name( 'companies' ) . " c ON c.id = s.company_id
+				FROM %i s
+				LEFT JOIN %i c ON c.id = s.company_id
 				" . $filter_fragments['where'] . "
 				GROUP BY source_key, source_label
 				ORDER BY total DESC
 				LIMIT %d",
-				$params
+				array_merge( array( Schema::table_name( 'sessions' ), Schema::table_name( 'companies' ) ), $params )
 			),
 			ARRAY_A
 		);
+		// phpcs:enable PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared
 
 		return is_array( $rows ) ? $rows : array();
 	}
@@ -207,6 +209,7 @@ final class SessionRepository {
 		$query            = 'SELECT COUNT(DISTINCT s.id) FROM ' . Schema::table_name( 'sessions' ) . ' s LEFT JOIN ' . Schema::table_name( 'companies' ) . ' c ON c.id = s.company_id ' . $filter_fragments['where'];
 		$total            = empty( $filter_fragments['params'] )
 			? $wpdb->get_var( $query ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 			: $wpdb->get_var( $wpdb->prepare( $query, $filter_fragments['params'] ) );
 
 		return (int) $total;
@@ -376,7 +379,8 @@ final class SessionRepository {
 
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM ' . Schema::table_name( 'sessions' ) . ' WHERE first_seen >= %s AND first_seen < %s',
+				'SELECT COUNT(*) FROM %i WHERE first_seen >= %s AND first_seen < %s',
+				Schema::table_name( 'sessions' ),
 				$bounds['start'],
 				$bounds['end']
 			)
@@ -395,7 +399,8 @@ final class SessionRepository {
 
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM ' . Schema::table_name( 'sessions' ) . ' WHERE first_seen >= %s AND first_seen < %s AND (ignored = 1 OR is_bot = 1)',
+				'SELECT COUNT(*) FROM %i WHERE first_seen >= %s AND first_seen < %s AND (ignored = 1 OR is_bot = 1)',
+				Schema::table_name( 'sessions' ),
 				$bounds['start'],
 				$bounds['end']
 			)
@@ -424,6 +429,7 @@ final class SessionRepository {
 
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 				$sql,
 				$bounds['start'],
 				$bounds['end']
@@ -443,7 +449,8 @@ final class SessionRepository {
 
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM ' . Schema::table_name( 'sessions' ) . " WHERE first_seen >= %s AND first_seen < %s AND company_confidence IN ('likely', 'confirmed')",
+				'SELECT COUNT(*) FROM %i' . " WHERE first_seen >= %s AND first_seen < %s AND company_confidence IN ('likely', 'confirmed')",
+				Schema::table_name( 'sessions' ),
 				$bounds['start'],
 				$bounds['end']
 			)
@@ -476,6 +483,7 @@ final class SessionRepository {
 
 		$total = empty( $filter_fragments['params'] )
 			? $wpdb->get_var( $query ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 			: $wpdb->get_var( $wpdb->prepare( $query, $filter_fragments['params'] ) );
 
 		return (int) $total;
@@ -508,6 +516,7 @@ final class SessionRepository {
 
 		$total = empty( $filter_fragments['params'] )
 			? $wpdb->get_var( $query ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 			: $wpdb->get_var( $wpdb->prepare( $query, $filter_fragments['params'] ) );
 
 		return (int) $total;

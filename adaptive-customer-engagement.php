@@ -4,7 +4,7 @@
  * Plugin URI:        https://acemedia.ninja/
  * Description:       First-party lead tracking, phone routing, and admin insight tooling for WordPress.
  * Version:           0.1.7
- * Requires at least: 6.0
+ * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Shane Rounce
  * Author URI:        https://acemedia.ninja/

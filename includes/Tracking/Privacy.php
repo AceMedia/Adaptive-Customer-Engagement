@@ -322,7 +322,7 @@ final class Privacy {
 			if ( ! $ids ) {
 				break;
 			}
-			$removed = (int) $wpdb->query( "DELETE FROM {$table} WHERE id IN (" . implode( ',', $ids ) . ')' );
+			$removed = (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', array_merge( array( $table ), $ids ) ) );
 			$total += $removed;
 			if ( $removed > 0 ) {
 				$addresses = new BusinessAddressRepository();
@@ -350,7 +350,7 @@ final class Privacy {
 
 		// Cap iterations so a runaway never blocks the cron run (250k rows/run).
 		for ( $i = 0; $i < 125; $i++ ) {
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $sql is a controlled internal template; $arg is bound.
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $sql is a controlled internal template; $arg is bound.
 			$affected = $wpdb->query( $wpdb->prepare( $sql . ' LIMIT %d', $arg, $batch_size ) );
 
 			if ( ! is_int( $affected ) || $affected <= 0 ) {

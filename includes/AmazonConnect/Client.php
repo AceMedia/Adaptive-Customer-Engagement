@@ -242,7 +242,7 @@ final class Client {
 					array(
 						'Effect'    => 'Allow',
 						'Principal' => array(
-							'Service' => 'lexv2.amazonaws.com',
+							'Service' => 'lexv2.amazonaws.com', // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AWS API host or IAM service principal, not a loaded asset.
 						),
 						'Action'    => 'sts:AssumeRole',
 					),
@@ -329,7 +329,7 @@ final class Client {
 					array(
 						'Effect'    => 'Allow',
 						'Principal' => array(
-							'Service' => 'lambda.amazonaws.com',
+							'Service' => 'lambda.amazonaws.com', // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AWS API host or IAM service principal, not a loaded asset.
 						),
 						'Action'    => 'sts:AssumeRole',
 					),
@@ -2072,7 +2072,7 @@ final class Client {
 			array(
 				'StatementId' => $statement_id,
 				'Action'      => 'lambda:InvokeFunction',
-				'Principal'   => 'lex.amazonaws.com',
+				'Principal'   => 'lex.amazonaws.com', // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AWS API host or IAM service principal, not a loaded asset.
 				'SourceArn'   => $source_arn,
 			)
 		);
@@ -2627,17 +2627,17 @@ final class Client {
 	private function get_host( string $service, string $region ): string {
 		switch ( $service ) {
 			case 'connect':
-				return 'connect.' . $region . '.amazonaws.com';
+				return 'connect.' . $region . '.amazonaws.com'; // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AWS API host or IAM service principal, not a loaded asset.
 			case 'iam':
-				return 'iam.amazonaws.com';
+				return 'iam.amazonaws.com'; // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AWS API host or IAM service principal, not a loaded asset.
 			case 'lambda':
-				return 'lambda.' . $region . '.amazonaws.com';
+				return 'lambda.' . $region . '.amazonaws.com'; // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AWS API host or IAM service principal, not a loaded asset.
 			case 'lex':
-				return 'models-v2-lex.' . $region . '.amazonaws.com';
+				return 'models-v2-lex.' . $region . '.amazonaws.com'; // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AWS API host or IAM service principal, not a loaded asset.
 			case 's3':
-				return 's3.' . $region . '.amazonaws.com';
+				return 's3.' . $region . '.amazonaws.com'; // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AWS API host or IAM service principal, not a loaded asset.
 			case 'wisdom':
-				return 'wisdom.' . $region . '.amazonaws.com';
+				return 'wisdom.' . $region . '.amazonaws.com'; // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- AWS API host or IAM service principal, not a loaded asset.
 			default:
 				return '';
 		}
@@ -3101,7 +3101,7 @@ final class Client {
 			$opened = $zip->open( $zip_path, \ZipArchive::OVERWRITE );
 
 			if ( true !== $opened ) {
-				@unlink( $zip_path );
+				wp_delete_file( $zip_path );
 				return new WP_Error( 'ace_connect_lambda_zip_open_failed', __( 'The Lex runtime Lambda zip package could not be opened for writing.', 'adaptive-customer-engagement' ) );
 			}
 
@@ -3116,12 +3116,12 @@ final class Client {
 			$snapshot_write = file_put_contents( $snapshot_path, $snapshot_body );
 
 			if ( false === $written || false === $snapshot_write ) {
-				@unlink( $zip_path );
-				@unlink( $snapshot_path );
+				wp_delete_file( $zip_path );
+				wp_delete_file( $snapshot_path );
 				return new WP_Error( 'ace_connect_lambda_template_write_failed', __( 'The Lex runtime Lambda template could not be prepared for packaging.', 'adaptive-customer-engagement' ) );
 			}
 
-			@unlink( $zip_path );
+			wp_delete_file( $zip_path );
 
 			$command = sprintf(
 				'cd %s && zip -q -j %s %s %s 2>&1',
@@ -3131,17 +3131,17 @@ final class Client {
 				escapeshellarg( $snapshot_path )
 			);
 			$output = shell_exec( $command );
-			@unlink( $lambda_path );
-			@unlink( $snapshot_path );
+			wp_delete_file( $lambda_path );
+			wp_delete_file( $snapshot_path );
 
 			if ( ! file_exists( $zip_path ) || 0 === filesize( $zip_path ) ) {
-				@unlink( $zip_path );
+				wp_delete_file( $zip_path );
 				return new WP_Error( 'ace_connect_lambda_zip_shell_failed', __( 'The Lex runtime Lambda zip package could not be built with the system zip command.', 'adaptive-customer-engagement' ), array( 'output' => is_string( $output ) ? trim( $output ) : '' ) );
 			}
 		}
 
 		$zip_body = file_get_contents( $zip_path );
-		@unlink( $zip_path );
+		wp_delete_file( $zip_path );
 
 		if ( false === $zip_body || '' === $zip_body ) {
 			return new WP_Error( 'ace_connect_lambda_zip_read_failed', __( 'The Lex runtime Lambda zip package could not be read after creation.', 'adaptive-customer-engagement' ) );

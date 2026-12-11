@@ -56,8 +56,8 @@ final class DnsIntel {
 	 * @var string[]
 	 */
 	private const HOSTING_PTR_SUFFIXES = array(
-		'.amazonaws.com',
-		'.googleusercontent.com',
+		'.amazonaws.com', // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- reverse DNS suffix used to classify hosting networks, not a loaded asset.
+		'.googleusercontent.com', // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- reverse DNS suffix used to classify hosting networks, not a loaded asset.
 		'.cloudapp.net',
 		'.cloudapp.azure.com',
 		'.linodeusercontent.com',

@@ -396,7 +396,7 @@ final class SiteContextService {
 
 		$type_placeholders = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
 		$sql               = "SELECT ID FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type IN ( {$type_placeholders} ) AND ( " . implode( ' OR ', $likes ) . ' ) ORDER BY post_modified DESC LIMIT 15';
-		$ids               = $wpdb->get_col( $wpdb->prepare( $sql, array_merge( array_values( $post_types ), $params ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$ids               = $wpdb->get_col( $wpdb->prepare( $sql, array_merge( array_values( $post_types ), $params ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is built here from fixed fragments and placeholders only; every value is bound by prepare().
 
 		$documents = array();
 

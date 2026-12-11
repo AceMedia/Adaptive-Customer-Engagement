@@ -65,7 +65,8 @@ final class BasketRecoveryRepository {
 
 		return (bool) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT id FROM ' . Schema::table_name( 'basket_recovery' ) . " WHERE email_hash = %s AND status = 'sent' AND sent_at >= %s AND id <> %d LIMIT 1",
+				'SELECT id FROM %i' . " WHERE email_hash = %s AND status = 'sent' AND sent_at >= %s AND id <> %d LIMIT 1",
+				Schema::table_name( 'basket_recovery' ),
 				$email_hash,
 				$since,
 				$except_id
@@ -214,7 +215,8 @@ final class BasketRecoveryRepository {
 
 		return (bool) $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT id FROM ' . Schema::table_name( 'basket_events' ) . ' WHERE basket_id = %d AND event = %s AND created_at >= %s LIMIT 1',
+				'SELECT id FROM %i WHERE basket_id = %d AND event = %s AND created_at >= %s LIMIT 1',
+				Schema::table_name( 'basket_events' ),
 				$basket_id,
 				$event,
 				$since
@@ -234,7 +236,8 @@ final class BasketRecoveryRepository {
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT event, COUNT(DISTINCT basket_id) AS baskets FROM ' . Schema::table_name( 'basket_events' ) . ' WHERE created_at >= %s AND created_at <= %s GROUP BY event',
+				'SELECT event, COUNT(DISTINCT basket_id) AS baskets FROM %i WHERE created_at >= %s AND created_at <= %s GROUP BY event',
+				Schema::table_name( 'basket_events' ),
 				$from,
 				$to
 			),
@@ -299,14 +302,16 @@ final class BasketRecoveryRepository {
 		// Events hold no personal data (basket id, event, time) and feed the stats, so they are kept far longer.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE FROM ' . Schema::table_name( 'basket_events' ) . ' WHERE created_at < %s',
+				'DELETE FROM %i WHERE created_at < %s',
+				Schema::table_name( 'basket_events' ),
 				gmdate( 'Y-m-d H:i:s', time() - ( 400 * DAY_IN_SECONDS ) )
 			)
 		);
 
 		return (int) $wpdb->query(
 			$wpdb->prepare(
-				'DELETE FROM ' . Schema::table_name( 'basket_recovery' ) . " WHERE status <> 'optout' AND updated_at < %s",
+				'DELETE FROM %i' . " WHERE status <> 'optout' AND updated_at < %s",
+				Schema::table_name( 'basket_recovery' ),
 				$cutoff
 			)
 		);
@@ -323,7 +328,7 @@ final class BasketRecoveryRepository {
 		global $wpdb;
 
 		$row = $wpdb->get_row(
-			$wpdb->prepare( 'SELECT * FROM ' . Schema::table_name( 'basket_recovery' ) . ' WHERE ' . $where . ' LIMIT 1', $value ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$wpdb->prepare( 'SELECT * FROM %i WHERE ' . $where . ' LIMIT 1', Schema::table_name( 'basket_recovery' ), $value ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			ARRAY_A
 		);
 
