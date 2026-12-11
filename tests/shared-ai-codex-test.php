@@ -97,11 +97,11 @@ check( true === $net->save( 'own', '', array( 'text', 'images', 'audio' ), true 
 $rec = $GLOBALS['network_records'][1][ Service::OPTION ];
 check( 'codex' === $rec['provider'] && array( 'text', 'images', 'audio' ) === $rec['features'], 'Sign-in kept and extra features recorded' );
 check( $net->subscription_key_missing( true ), 'Extras without a key are flagged' );
-check( is_wp_error( $site->api_key( 'images' ) ) && 'ace_ai_key_required' === $site->api_key( 'images' )->code, 'Images need a key alongside the sign-in' );
+check( is_wp_error( $site->api_key( 'images' ) ) && 'acemedia_ai_key_required' === $site->api_key( 'images' )->code, 'Images need a key alongside the sign-in' );
 check( true === $net->save( 'own', 'sk-hybrid', array( 'images' ), true ), 'API key saved alongside the sign-in' );
 check( 'sk-hybrid' === $site->api_key( 'images' ), 'Images use the stored API key' );
-check( is_wp_error( $site->api_key( 'audio' ) ) && 'ace_ai_feature_disabled' === $site->api_key( 'audio' )->code, 'Unticked audio stays off' );
-check( is_wp_error( $site->api_key( 'text' ) ) && 'ace_ai_subscription_transport' === $site->api_key( 'text' )->code, 'Text still goes through the sign-in' );
+check( is_wp_error( $site->api_key( 'audio' ) ) && 'acemedia_ai_feature_disabled' === $site->api_key( 'audio' )->code, 'Unticked audio stays off' );
+check( is_wp_error( $site->api_key( 'text' ) ) && 'acemedia_ai_subscription_transport' === $site->api_key( 'text' )->code, 'Text still goes through the sign-in' );
 check( $site->subscription_selected() && 'Fake answer' === $site->subscription_text( array( array( 'role' => 'user', 'content' => 'x' ) ) )['message'], 'Subscription text unaffected by the key' );
 check( ! $net->subscription_key_missing( true ), 'Key present clears the flag' );
 check( is_wp_error( $net->save( 'own', 'not-a-key', array( 'images' ), true ) ), 'Invalid key rejected without losing the sign-in' );

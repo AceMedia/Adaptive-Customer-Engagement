@@ -17,7 +17,7 @@ final class OAuth {
 		return chr( $tag ) . $encoded . $value;
 	}
 	public static function validate( string $jwt, string $client, string $nonce, array $jwks, int $now, string $subject = '' ) {
-		$fail = static function () { return new \WP_Error( 'ace_ai_identity_invalid', 'The ChatGPT account identity could not be verified. Start a new sign-in.' ); };
+		$fail = static function () { return new \WP_Error( 'acemedia_ai_identity_invalid', 'The ChatGPT account identity could not be verified. Start a new sign-in.' ); };
 		$parts = explode( '.', $jwt );
 		if ( count( $parts ) !== 3 || '' === $client || 'dynamic_agent_client' === $client || '' === $nonce ) { return $fail(); }
 		$header = json_decode( self::decode( $parts[0] ) ?: '', true );

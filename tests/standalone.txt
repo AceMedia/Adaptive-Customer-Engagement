@@ -1,0 +1,16 @@
+# Tests that stub WordPress themselves; run as php tests/<name>-test.php.
+# Read by ace-plugin-test (.ace-plugin-qa.json).
+chat-beta-access
+enrichment-hardening
+enrichment-scrub
+php86-json-contracts
+php86-memory-zip
+places-fixtures
+places-privacy
+places-service
+shared-ai-cli
+shared-ai-codex
+shared-ai-connection
+shared-ai-election
+shared-ai-manifest
+shared-ai-subscription

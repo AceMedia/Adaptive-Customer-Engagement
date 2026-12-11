@@ -1,0 +1,20 @@
+{
+  "$comment": "Read by ace-plugin-test (https://github.com/AceMedia/Ace-Plugin-QA). See its docs/CONFIG.md.",
+  "build": "mkdir -p dist && git archive --format=zip --prefix=Adaptive-Customer-Engagement/ -o dist/adaptive-customer-engagement.zip HEAD",
+  "zip": "dist/adaptive-customer-engagement.zip",
+  "source_tests": {
+    "standalone_list": "tests/standalone.txt",
+    "standalone_cmd": "php tests/{name}-test.php",
+    "commands": [
+      "node tests/shared-ai-login-test.mjs"
+    ]
+  },
+  "a11y": [
+    "/"
+  ],
+  "upgrade_from": [
+    {
+      "github_release": "AceMedia/Adaptive-Customer-Engagement"
+    }
+  ]
+}
