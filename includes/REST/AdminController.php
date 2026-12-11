@@ -1389,7 +1389,7 @@ final class AdminController {
 		if ( '' === $latest_user_text ) {
 			return array(
 				/* translators: %s: name of the person taking over the chat. */
-				sprintf( __( 'Thanks for your message — %s is picking this up now. How can I help further?', 'adaptive-customer-engagement' ), $agent_name ),
+				sprintf( __( 'Thanks for your message. %s is picking this up now. How can I help further?', 'adaptive-customer-engagement' ), $agent_name ),
 				__( 'I can help with product details, availability, or the next best option if you tell me what you need.', 'adaptive-customer-engagement' ),
 				__( 'Could you tell me a bit more about what you are looking for so I can point you in the right direction?', 'adaptive-customer-engagement' ),
 				__( 'If it helps, I can check the most relevant product or page details for you and summarise them here.', 'adaptive-customer-engagement' ),
