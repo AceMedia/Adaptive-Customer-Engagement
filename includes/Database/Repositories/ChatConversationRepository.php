@@ -855,7 +855,7 @@ final class ChatConversationRepository {
 		DateRange::append_filters( $where, $params, 'cc.last_message_at', (string) ( $filters['date_from'] ?? '' ), (string) ( $filters['date_to'] ?? '' ) );
 
 		if ( ! empty( $filters['due_only'] ) ) {
-			$where[] = "cc.follow_up_at IS NOT NULL AND cc.follow_up_at != '' AND cc.follow_up_at <= UTC_TIMESTAMP() AND cc.commercial_status != 'closed'";
+			$where[] = "cc.follow_up_at IS NOT NULL AND cc.follow_up_at > '1000-01-01 00:00:00' AND cc.follow_up_at <= UTC_TIMESTAMP() AND cc.commercial_status != 'closed'";
 		}
 
 		if ( ! empty( $filters['search'] ) ) {

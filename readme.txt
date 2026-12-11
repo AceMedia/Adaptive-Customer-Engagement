@@ -4,7 +4,7 @@ Tags: lead tracking, analytics, attribution, phone tracking, b2b
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.1.7
+Stable tag: 0.1.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -61,6 +61,9 @@ Yes. The frontend website assistant is now plugin-managed and uses the saved Ope
 Yes. It tracks product and category interest and surfaces repeat-interest reporting across products, categories, sessions, and companies.
 
 == Changelog ==
+
+= 0.1.8 =
+* Fix the due follow-up chat count, which compared the follow-up date with an empty string and made MySQL log "Incorrect DATETIME value". Counts are unchanged; a regression test now checks that no SQL compares a date column with an empty string.
 
 = 0.1.7 =
 * Bundle the shared Ace AI library 1.5.0, identical to the copy in Ace Crawl Enhancer and checked by `tests/shared-ai-manifest-test.php`. It now registers only under `acemedia_ai_bundles`, so the newest copy is elected in either plugin load order.
