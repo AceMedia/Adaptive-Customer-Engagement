@@ -126,7 +126,7 @@ final class RepWorkspace {
 		$meta = require $asset;
 		$base = ACE_ADAPTIVE_CUSTOMER_ENGAGEMENT_PLUGIN_URL . 'assets/build/';
 		wp_enqueue_script( 'ace-rep-map', $base . 'rep.js', $meta['dependencies'], $meta['version'], true );
-		foreach ( array( 'rep.css', 'style-rep.css' ) as $sheet ) {
+		foreach ( array( 'rep.css', 'style-admin.css' ) as $sheet ) {
 			if ( file_exists( ACE_ADAPTIVE_CUSTOMER_ENGAGEMENT_PLUGIN_DIR . 'assets/build/' . $sheet ) ) {
 				wp_enqueue_style( 'ace-' . sanitize_title( $sheet ), $base . $sheet, array( 'wp-components' ), $meta['version'] );
 			}

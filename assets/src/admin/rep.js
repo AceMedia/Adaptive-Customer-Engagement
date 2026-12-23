@@ -7,7 +7,6 @@ import { CheckboxControl } from '@wordpress/components';
 import { createRoot, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { TerritoryMap } from './sales';
-import './style.scss';
 
 const TD = 'adaptive-customer-engagement';
 
