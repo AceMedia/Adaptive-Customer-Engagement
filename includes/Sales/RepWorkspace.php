@@ -86,7 +86,64 @@ final class RepWorkspace {
 		if ( ! $this->person_for_user( get_current_user_id() ) ) {
 			return;
 		}
-		add_menu_page( __( 'My leads', 'adaptive-customer-engagement' ), __( 'My leads', 'adaptive-customer-engagement' ), 'read', self::SLUG, array( $this, 'render' ), 'dashicons-businessperson', 3 );
+		$hook = add_menu_page( __( 'My leads', 'adaptive-customer-engagement' ), __( 'My leads', 'adaptive-customer-engagement' ), 'read', self::SLUG, array( $this, 'render' ), 'dashicons-businessperson', 3 );
+		add_action( 'admin_enqueue_scripts', function ( string $current ) use ( $hook ): void {
+			if ( $current === $hook ) {
+				$this->enqueue_map();
+			}
+		} );
+	}
+
+	/**
+	 * Load the map for the logged-in salesperson, with only what they are allowed to see: their
+	 * territories, colleagues' names on those territories, their own open leads in full and other
+	 * leads in their areas by company name alone.
+	 */
+	private function enqueue_map(): void {
+		global $wpdb;
+		$person  = $this->person_for_user( get_current_user_id() );
+		$file    = trailingslashit( wp_upload_dir()['basedir'] ) . 'ace-engagement/geo/uk-postcode-districts.geojson';
+		$asset   = ACE_ADAPTIVE_CUSTOMER_ENGAGEMENT_PLUGIN_DIR . 'assets/build/rep.asset.php';
+		if ( ! $person || ! file_exists( $file ) || ! file_exists( $asset ) ) {
+			return;
+		}
+		$coverage = $this->coverage( $person );
+		$groups   = SalesRepository::product_groups();
+		$names    = array();
+		foreach ( $this->sales->people() as $one ) {
+			$names[] = array( 'id' => (int) $one['id'], 'name' => $one['name'], 'product_groups' => array_values( (array) $one['product_groups'] ) );
+		}
+		$leads = array();
+		$mine  = $wpdb->get_results( $wpdb->prepare( 'SELECT kind, postcode, product_group, contact_company, contact_name FROM ' . Schema::table_name( 'sales_leads' ) . " WHERE person_id = %d AND status <> 'closed' ORDER BY created_at DESC LIMIT 200", (int) $person['id'] ), ARRAY_A ) ?: array();
+		foreach ( $mine as $row ) {
+			$leads[] = array( 'kind' => $row['kind'], 'postcode' => (string) $row['postcode'], 'title' => $row['contact_company'] ?: $row['contact_name'] ?: __( 'Unknown', 'adaptive-customer-engagement' ), 'sub' => trim( ( $groups[ $row['product_group'] ] ?? '' ) . ' · ' . __( 'yours', 'adaptive-customer-engagement' ), ' ·' ) );
+		}
+		foreach ( $this->area_leads( $person, $coverage ) as $row ) {
+			if ( 'closed' !== $row['status'] ) {
+				$leads[] = array( 'kind' => $row['kind'], 'postcode' => (string) $row['postcode'], 'title' => $row['contact_company'] ?: __( 'Not given', 'adaptive-customer-engagement' ), 'sub' => trim( ( $groups[ $row['product_group'] ] ?? '' ) . ' · ' . ( $this->sales->people()[ (int) $row['person_id'] ]['name'] ?? __( 'No one yet', 'adaptive-customer-engagement' ) ), ' ·' ) );
+			}
+		}
+		$meta = require $asset;
+		$base = ACE_ADAPTIVE_CUSTOMER_ENGAGEMENT_PLUGIN_URL . 'assets/build/';
+		wp_enqueue_script( 'ace-rep-map', $base . 'rep.js', $meta['dependencies'], $meta['version'], true );
+		foreach ( array( 'rep.css', 'style-rep.css' ) as $sheet ) {
+			if ( file_exists( ACE_ADAPTIVE_CUSTOMER_ENGAGEMENT_PLUGIN_DIR . 'assets/build/' . $sheet ) ) {
+				wp_enqueue_style( 'ace-' . sanitize_title( $sheet ), $base . $sheet, array( 'wp-components' ), $meta['version'] );
+			}
+		}
+		wp_add_inline_script(
+			'ace-rep-map',
+			'window.ACERepMap = ' . wp_json_encode(
+				array(
+					'outlines'    => trailingslashit( wp_upload_dir()['baseurl'] ) . 'ace-engagement/geo/uk-postcode-districts.geojson?v=' . filemtime( $file ),
+					'territories' => array_values( wp_list_pluck( $coverage, 'territory' ) ),
+					'people'      => $names,
+					'groups'      => $groups,
+					'leads'       => $leads,
+				)
+			) . ';',
+			'before'
+		);
 	}
 
 	/**
@@ -204,6 +261,8 @@ final class RepWorkspace {
 		?>
 		<div class="wrap">
 			<h1><?php echo esc_html( sprintf( /* translators: %s: salesperson's name */ __( 'Leads for %s', 'adaptive-customer-engagement' ), $person['name'] ) ); ?></h1>
+
+			<div id="ace-rep-map" style="margin:12px 0 4px"></div>
 
 			<h2><?php esc_html_e( 'Your areas', 'adaptive-customer-engagement' ); ?></h2>
 			<?php if ( ! $coverage ) : ?>

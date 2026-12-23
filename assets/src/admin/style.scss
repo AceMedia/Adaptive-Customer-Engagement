@@ -1499,6 +1499,7 @@
 	&__show { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; strong { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #50575e; } }
 	&__swatch { grid-row: 1 / span 2; width: 14px; height: 14px; border-radius: 3px; align-self: center; flex: none; &.is-striped { background: repeating-linear-gradient(45deg, #1f77b4 0 4px, #c2255c 4px 8px); } &.is-hatched { background: repeating-linear-gradient(45deg, #c92a2a 0 2px, #f1f3f5 2px 6px); border: 1px solid #c92a2a; } }
 	&__legend { position: absolute; top: 12px; left: 12px; z-index: 2; max-width: min(560px, calc(100% - 70px)); display: grid; gap: 8px; padding: 12px 14px; background: rgba(255, 255, 255, 0.94); border-radius: 4px; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18); h2 { margin: 0; font-size: 18px; line-height: 1.2; } ul { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; } li { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; } }
+	&--rep { .ace-sales__mapwrap { height: clamp(360px, 52vh, 620px); border: 1px solid #dcdcde; } }
 	@media (max-width: 1100px) { &__layout { grid-template-columns: 1fr; } &__mapwrap { height: 560px; } &__panel { min-height: 0; } &__resize { display: none; } }
 }
 

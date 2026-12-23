@@ -162,10 +162,38 @@ function stripeImage( colours ) {
 	return { width: size, height: size, data };
 }
 
-function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick } ) {
+// The outward half of a postcode ("S6 2AB" and "s62ab" both give "S6").
+const outwardOf = ( postcode ) => {
+	const tidy = String( postcode || '' ).toUpperCase().replace( /[^A-Z0-9]/g, '' );
+	return tidy.length > 4 ? tidy.slice( 0, -3 ) : tidy;
+};
+
+// Roughly the middle of a district: the centre of its bounding box. Good enough to place a marker.
+function districtCentre( feature ) {
+	let west = 180, east = -180, south = 90, north = -90;
+	const polygons = feature.geometry.type === 'Polygon' ? [ feature.geometry.coordinates ] : feature.geometry.coordinates;
+	polygons.forEach( ( polygon ) => polygon[ 0 ].forEach( ( [ lng, lat ] ) => {
+		west = Math.min( west, lng );
+		east = Math.max( east, lng );
+		south = Math.min( south, lat );
+		north = Math.max( north, lat );
+	} ) );
+	return { centre: [ ( west + east ) / 2, ( south + north ) / 2 ], box: [ west, south, east, north ] };
+}
+
+const escapeHtml = ( text ) => String( text ?? '' ).replace( /[&<>"]/g, ( char ) => ( { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ char ] ) );
+
+/**
+ * The territory map. `leads` (each { kind, postcode, title, sub }) are drawn as markers on the
+ * district they came from, limited to `leadKinds`. With `focus` the map opens on the territories
+ * it was given, which is how a salesperson sees just their own patch.
+ */
+export function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick, leads = [], leadKinds = [ 'hot', 'warm' ], focus = false } ) {
 	const node = useRef( null );
 	const map = useRef( null );
 	const features = useRef( null );
+	const centres = useRef( null );
+	const fitted = useRef( false );
 	const latest = useRef( {} );
 	const [ ready, setReady ] = useState( false );
 	latest.current = { onPick, territories, people };
@@ -191,7 +219,25 @@ function TerritoryMap( { outlines, territories, people, products, groups, select
 			instance.addLayer( { id: 'district-line', type: 'line', source: 'districts', paint: { 'line-color': '#495057', 'line-width': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 1.6, 0.25 ], 'line-opacity': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 0.9, 0.35 ] } } );
 			instance.addSource( 'borders', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } );
 			instance.addLayer( { id: 'territory-border', type: 'line', source: 'borders', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1d2327', 'line-width': [ 'interpolate', [ 'linear' ], [ 'zoom' ], 4, 1.4, 8, 3, 11, 4.5 ] } } );
+			instance.addSource( 'leads', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } );
+			instance.addLayer( { id: 'lead-dots', type: 'circle', source: 'leads', paint: {
+				'circle-radius': [ 'interpolate', [ 'linear' ], [ 'get', 'count' ], 1, 7, 5, 12, 20, 18 ],
+				'circle-color': [ 'case', [ '==', [ 'get', 'kind' ], 'hot' ], '#e03131', '#f08c00' ],
+				'circle-stroke-color': '#ffffff',
+				'circle-stroke-width': 2.5,
+			} } );
+			const leadPopup = ( event ) => {
+				const props = event.features[ 0 ].properties;
+				instance.getCanvas().style.cursor = 'pointer';
+				popup.setLngLat( event.features[ 0 ].geometry.coordinates ).setHTML( props.html ).addTo( instance );
+			};
+			instance.on( 'mousemove', 'lead-dots', leadPopup );
+			instance.on( 'click', 'lead-dots', leadPopup );
+			instance.on( 'mouseleave', 'lead-dots', () => popup.remove() );
 			instance.on( 'mousemove', 'district-fill', ( event ) => {
+				if ( instance.queryRenderedFeatures( event.point, { layers: [ 'lead-dots' ] } ).length ) {
+					return;
+				}
 				const props = event.features[ 0 ].properties;
 				instance.getCanvas().style.cursor = 'pointer';
 				popup.setLngLat( event.lngLat ).setHTML( `<strong>${ props.district }</strong><br>${ props.label || __( 'No territory', TD ) }` ).addTo( instance );
@@ -201,6 +247,9 @@ function TerritoryMap( { outlines, territories, people, products, groups, select
 				popup.remove();
 			} );
 			instance.on( 'click', 'district-fill', ( event ) => {
+				if ( instance.queryRenderedFeatures( event.point, { layers: [ 'lead-dots' ] } ).length ) {
+					return;
+				}
 				const props = event.features[ 0 ].properties;
 				latest.current.onPick( props.district, props.area, event.originalEvent.shiftKey );
 			} );
@@ -259,7 +308,50 @@ function TerritoryMap( { outlines, territories, people, products, groups, select
 		} );
 		map.current.getSource( 'districts' ).setData( { type: 'FeatureCollection', features: features.current } );
 		map.current.getSource( 'borders' ).setData( territoryBorders( features.current, ownerOf ) );
+		if ( focus && ! fitted.current ) {
+			const box = [ 180, 90, -180, -90 ];
+			features.current.forEach( ( feature ) => {
+				if ( ownerOf[ feature.properties.district ] ) {
+					const own = districtCentre( feature ).box;
+					box[ 0 ] = Math.min( box[ 0 ], own[ 0 ] );
+					box[ 1 ] = Math.min( box[ 1 ], own[ 1 ] );
+					box[ 2 ] = Math.max( box[ 2 ], own[ 2 ] );
+					box[ 3 ] = Math.max( box[ 3 ], own[ 3 ] );
+				}
+			} );
+			if ( box[ 0 ] < box[ 2 ] ) {
+				map.current.fitBounds( [ [ box[ 0 ], box[ 1 ] ], [ box[ 2 ], box[ 3 ] ] ], { padding: 40, animate: false } );
+				fitted.current = true;
+			}
+		}
 	}, [ ready, territories, people, products.join( ',' ), selectedId ] );
+
+	// Lead markers: one per district, coloured hot if any lead there is hot.
+	useEffect( () => {
+		if ( ! ready || ! features.current ) {
+			return;
+		}
+		if ( ! centres.current ) {
+			centres.current = Object.fromEntries( features.current.map( ( feature ) => [ feature.properties.district, districtCentre( feature ).centre ] ) );
+		}
+		const byDistrict = {};
+		leads.filter( ( lead ) => leadKinds.includes( lead.kind ) ).forEach( ( lead ) => {
+			const district = outwardOf( lead.postcode );
+			if ( centres.current[ district ] ) {
+				( byDistrict[ district ] = byDistrict[ district ] || [] ).push( lead );
+			}
+		} );
+		const points = Object.entries( byDistrict ).map( ( [ district, list ] ) => ( {
+			type: 'Feature',
+			geometry: { type: 'Point', coordinates: centres.current[ district ] },
+			properties: {
+				count: list.length,
+				kind: list.some( ( lead ) => lead.kind === 'hot' ) ? 'hot' : 'warm',
+				html: `<strong>${ escapeHtml( district ) }</strong>` + list.slice( 0, 6 ).map( ( lead ) => `<br><span style="color:${ lead.kind === 'hot' ? '#e03131' : '#b36b00' }">●</span> ${ escapeHtml( lead.title ) }${ lead.sub ? `<br><small>${ escapeHtml( lead.sub ) }</small>` : '' }` ).join( '' ) + ( list.length > 6 ? `<br>+${ list.length - 6 }` : '' ),
+			},
+		} ) );
+		map.current.getSource( 'leads' ).setData( { type: 'FeatureCollection', features: points } );
+	}, [ ready, leads, leadKinds.join( ',' ) ] );
 
 	return <div ref={ node } className="ace-sales__map" />;
 }
@@ -393,6 +485,8 @@ export default function SalesView( { active } ) {
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
 	const [ mapProducts, setMapProducts ] = useState( null );
+	const [ openLeads, setOpenLeads ] = useState( [] );
+	const [ leadKinds, setLeadKinds ] = useState( [ 'hot', 'warm' ] );
 	const [ saved, setSaved ] = useState( 0 );
 	useEffect( () => {
 		const timer = saved ? setTimeout( () => setSaved( 0 ), 2500 ) : 0;
@@ -525,6 +619,18 @@ export default function SalesView( { active } ) {
 		window.addEventListener( 'pointermove', move );
 		window.addEventListener( 'pointerup', stop );
 	};
+	// Open leads for the map's markers; refreshed when the tab changes, which is when they move.
+	useEffect( () => {
+		if ( active ) {
+			api( '/admin/sales/leads' ).then( ( next ) => setOpenLeads( ( next.leads || [] ).filter( ( lead ) => lead.status !== 'closed' ) ) ).catch( () => {} );
+		}
+	}, [ active, tab ] );
+	const mapLeads = useMemo( () => openLeads.map( ( lead ) => ( {
+		kind: lead.kind,
+		postcode: lead.postcode,
+		title: lead.contact_company || lead.contact_name || __( 'Unknown', TD ),
+		sub: [ groups[ lead.product_group ], people.find( ( one ) => one.id === Number( lead.person_id ) )?.name || __( 'No one yet', TD ) ].filter( Boolean ).join( ' · ' ),
+	} ) ), [ openLeads, data ] );
 	const addBrands = ( labels ) => run( () => api( '/admin/sales/catalogue', 'POST', { ...data.catalogue, brands: [ ...data.catalogue.brands, ...labels.map( ( label ) => ( { slug: '', label, keywords: '' } ) ) ] } ) );
 	const saveTerritory = async () => {
 		const next = await run( () => api( territory.id ? `/admin/sales/territories/${ territory.id }` : '/admin/sales/territories', territory.id ? 'PUT' : 'POST', territory ) );
@@ -572,6 +678,17 @@ export default function SalesView( { active } ) {
 										<GroupChecks groups={ groups } value={ shownProducts } onChange={ ( list ) => setMapProducts( list.length ? list : Object.keys( groups ) ) } />
 									</div>
 								) }
+								<div className="ace-sales__show">
+									<strong>{ __( 'Leads on the map', TD ) }</strong>
+									<GroupChecks
+										groups={ {
+											hot: sprintf( /* translators: %d: number of leads */ __( 'Hot (%d)', TD ), openLeads.filter( ( lead ) => lead.kind === 'hot' ).length ),
+											warm: sprintf( /* translators: %d: number of leads */ __( 'Warm (%d)', TD ), openLeads.filter( ( lead ) => lead.kind === 'warm' ).length ),
+										} }
+										value={ leadKinds }
+										onChange={ setLeadKinds }
+									/>
+								</div>
 								<ul>
 									{ people.filter( ( person ) => territories.some( ( item ) => item.enabled && shownProducts.some( ( slug ) => repFor( item, people, slug )?.id === person.id ) ) ).map( ( person ) => (
 										<li key={ person.id }><span className="ace-sales__swatch" style={ { background: repColour( person, people ) } } />{ person.name }</li>
@@ -580,7 +697,7 @@ export default function SalesView( { active } ) {
 									{ territories.some( ( item ) => shownProducts.some( ( slug ) => ! repFor( item, people, slug ) ) ) && <li><span className="ace-sales__swatch is-hatched" />{ __( 'Red hatching: no rep for a ticked product', TD ) }</li> }
 								</ul>
 							</div>
-							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } products={ shownProducts } groups={ groups } selectedId={ territory?.id || 0 } onPick={ pickDistrict } />
+							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } products={ shownProducts } groups={ groups } selectedId={ territory?.id || 0 } onPick={ pickDistrict } leads={ mapLeads } leadKinds={ leadKinds } />
 						</>
 					) : (
 						<div className="ace-sales__empty">
