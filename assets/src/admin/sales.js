@@ -148,7 +148,21 @@ function BrandChecks( { brands, value, onChange, onAdd, shopBrands = [], busy } 
 	);
 }
 
-function TerritoryMap( { outlines, territories, people, product, selectedId, onPick } ) {
+// A diagonal stripe tile in the given colours, for an area that different reps share.
+function stripeImage( colours ) {
+	const band = 11;
+	const size = band * colours.length;
+	const data = new Uint8ClampedArray( size * size * 4 );
+	const rgb = colours.map( ( hex ) => [ 1, 3, 5 ].map( ( at ) => parseInt( hex.slice( at, at + 2 ), 16 ) ) );
+	for ( let y = 0; y < size; y++ ) {
+		for ( let x = 0; x < size; x++ ) {
+			data.set( [ ...rgb[ Math.floor( ( ( x + y ) % size ) / band ) ], 255 ], ( y * size + x ) * 4 );
+		}
+	}
+	return { width: size, height: size, data };
+}
+
+function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick } ) {
 	const node = useRef( null );
 	const map = useRef( null );
 	const features = useRef( null );
@@ -172,6 +186,7 @@ function TerritoryMap( { outlines, territories, people, product, selectedId, onP
 			instance.addSource( 'districts', { type: 'geojson', data, promoteId: 'district' } );
 			instance.addLayer( { id: 'district-fill', type: 'fill', source: 'districts', paint: { 'fill-color': [ 'coalesce', [ 'get', 'colour' ], '#ced4da' ], 'fill-opacity': [ 'coalesce', [ 'get', 'opacity' ], 0.15 ] } } );
 			instance.addImage( 'no-rep', hatchImage() );
+			instance.addLayer( { id: 'district-stripe', type: 'fill', source: 'districts', filter: [ 'has', 'pattern' ], paint: { 'fill-pattern': [ 'get', 'pattern' ], 'fill-opacity': 0.7 } } );
 			instance.addLayer( { id: 'district-hatch', type: 'fill', source: 'districts', filter: [ '==', [ 'get', 'norep' ], 1 ], paint: { 'fill-pattern': 'no-rep', 'fill-opacity': 0.75 } } );
 			instance.addLayer( { id: 'district-line', type: 'line', source: 'districts', paint: { 'line-color': '#495057', 'line-width': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 1.6, 0.25 ], 'line-opacity': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 0.9, 0.35 ] } } );
 			instance.addSource( 'borders', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } );
@@ -192,7 +207,12 @@ function TerritoryMap( { outlines, territories, people, product, selectedId, onP
 			setReady( true );
 		} );
 
+		// Keep the map filling its column when the side panel is dragged or the window changes.
+		const watcher = new window.ResizeObserver( () => instance.resize() );
+		watcher.observe( node.current );
+
 		return () => {
+			watcher.disconnect();
 			instance.remove();
 			map.current = null;
 		};
@@ -207,19 +227,39 @@ function TerritoryMap( { outlines, territories, people, product, selectedId, onP
 		features.current.forEach( ( feature ) => {
 			const owner = owningTerritory( feature.properties.district, territories );
 			if ( owner && ! ( owner.id in reps ) ) {
-				reps[ owner.id ] = owner.enabled ? repFor( owner, people, product ) : null;
+				// One answer per ticked product, then the distinct reps among them.
+				const each = products.map( ( slug ) => [ slug, owner.enabled ? repFor( owner, people, slug ) : null ] );
+				const distinct = [ ...new Map( each.filter( ( pair ) => pair[ 1 ] ).map( ( pair ) => [ pair[ 1 ].id, pair[ 1 ] ] ) ).values() ];
+				let pattern = '';
+				if ( distinct.length > 1 ) {
+					pattern = 'stripe-' + distinct.map( ( rep ) => rep.id ).join( '-' );
+					if ( ! map.current.hasImage( pattern ) ) {
+						map.current.addImage( pattern, stripeImage( distinct.map( ( rep ) => repColour( rep, people ) ) ) );
+					}
+				}
+				reps[ owner.id ] = {
+					distinct,
+					pattern,
+					missing: each.some( ( pair ) => ! pair[ 1 ] ),
+					lines: each.map( ( pair ) => `${ groups[ pair[ 0 ] ] ? groups[ pair[ 0 ] ] + ': ' : '' }${ pair[ 1 ] ? pair[ 1 ].name : __( 'no rep yet', TD ) }` ).join( '<br>' ),
+				};
 			}
-			const rep = owner ? reps[ owner.id ] : null;
+			const cover = owner ? reps[ owner.id ] : null;
 			ownerOf[ feature.properties.district ] = owner ? owner.id : 0;
-			feature.properties.colour = rep ? repColour( rep, people ) : owner ? '#f1f3f5' : null;
-			feature.properties.opacity = owner ? ( rep ? 0.62 : 0.5 ) : null;
-			feature.properties.norep = owner && ! rep ? 1 : 0;
+			feature.properties.colour = cover?.distinct.length ? repColour( cover.distinct[ 0 ], people ) : owner ? '#f1f3f5' : null;
+			feature.properties.opacity = owner ? ( cover.distinct.length === 1 ? 0.62 : cover.distinct.length ? 0 : 0.5 ) : null;
+			if ( cover?.pattern ) {
+				feature.properties.pattern = cover.pattern;
+			} else {
+				delete feature.properties.pattern;
+			}
+			feature.properties.norep = cover?.missing ? 1 : 0;
 			feature.properties.selected = owner && owner.id === selectedId ? 1 : 0;
-			feature.properties.label = owner ? `${ owner.name }${ owner.enabled ? '' : ` (${ __( 'off', TD ) })` }<br>${ rep ? rep.name : __( 'No rep for this product', TD ) }` : '';
+			feature.properties.label = owner ? `<em>${ owner.name }${ owner.enabled ? '' : ` (${ __( 'off', TD ) })` }</em><br>${ cover.lines }` : '';
 		} );
 		map.current.getSource( 'districts' ).setData( { type: 'FeatureCollection', features: features.current } );
 		map.current.getSource( 'borders' ).setData( territoryBorders( features.current, ownerOf ) );
-	}, [ ready, territories, people, product, selectedId ] );
+	}, [ ready, territories, people, products.join( ',' ), selectedId ] );
 
 	return <div ref={ node } className="ace-sales__map" />;
 }
@@ -352,7 +392,7 @@ export default function SalesView( { active } ) {
 	const [ territory, setTerritory ] = useState( null );
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
-	const [ mapProduct, setMapProduct ] = useState( '' );
+	const [ mapProducts, setMapProducts ] = useState( null );
 	const [ saved, setSaved ] = useState( 0 );
 	useEffect( () => {
 		const timer = saved ? setTimeout( () => setSaved( 0 ), 2500 ) : 0;
@@ -388,7 +428,8 @@ export default function SalesView( { active } ) {
 	const brands = data?.brands || {};
 	const hasBrands = Object.keys( brands ).length > 0;
 	const gridColumns = Object.keys( groups ).length ? Object.entries( groups ) : [ [ '', __( 'Salesperson', TD ) ] ];
-	const shownProduct = mapProduct in groups ? mapProduct : Object.keys( groups )[ 0 ] || '';
+	const allProducts = Object.keys( groups ).length ? Object.keys( groups ) : [ '' ];
+	const shownProducts = ( mapProducts || allProducts ).filter( ( slug ) => allProducts.includes( slug ) ).length ? ( mapProducts || allProducts ).filter( ( slug ) => allProducts.includes( slug ) ) : allProducts;
 	const people = data?.people || [];
 	const territories = useMemo( () => {
 		const saved = data?.territories || [];
@@ -459,6 +500,31 @@ export default function SalesView( { active } ) {
 		return run( () => api( `/admin/sales/territories/${ item.id }`, 'PUT', { ...item, assignments: kept } ) );
 	};
 
+	// The side panel's width is the user's to set; it is remembered on this browser.
+	const defaultPanel = () => Math.round( Math.min( 760, Math.max( 400, window.innerWidth * 0.34 ) ) );
+	const [ panelWidth, setPanelWidth ] = useState( () => parseInt( window.localStorage.getItem( 'aceSalesPanel' ), 10 ) || defaultPanel() );
+	const savePanelWidth = ( width ) => {
+		const next = width ? Math.round( Math.min( window.innerWidth * 0.7, Math.max( 340, width ) ) ) : defaultPanel();
+		setPanelWidth( next );
+		if ( width ) {
+			window.localStorage.setItem( 'aceSalesPanel', String( next ) );
+		} else {
+			window.localStorage.removeItem( 'aceSalesPanel' );
+		}
+	};
+	const startResize = ( event ) => {
+		event.preventDefault();
+		const right = event.currentTarget.parentElement.getBoundingClientRect().right;
+		const move = ( drag ) => savePanelWidth( right - drag.clientX );
+		const stop = () => {
+			window.removeEventListener( 'pointermove', move );
+			window.removeEventListener( 'pointerup', stop );
+			document.body.classList.remove( 'ace-sales-resizing' );
+		};
+		document.body.classList.add( 'ace-sales-resizing' );
+		window.addEventListener( 'pointermove', move );
+		window.addEventListener( 'pointerup', stop );
+	};
 	const addBrands = ( labels ) => run( () => api( '/admin/sales/catalogue', 'POST', { ...data.catalogue, brands: [ ...data.catalogue.brands, ...labels.map( ( label ) => ( { slug: '', label, keywords: '' } ) ) ] } ) );
 	const saveTerritory = async () => {
 		const next = await run( () => api( territory.id ? `/admin/sales/territories/${ territory.id }` : '/admin/sales/territories', territory.id ? 'PUT' : 'POST', territory ) );
@@ -494,20 +560,27 @@ export default function SalesView( { active } ) {
 		<div className="ace-sales">
 			{ error && <Notice status="error" onRemove={ () => setError( '' ) }>{ error }</Notice> }
 			{ notice && <Notice status="warning" onRemove={ () => setNotice( '' ) }>{ notice }</Notice> }
-			<div className="ace-sales__layout">
+			<div className="ace-sales__layout" style={ { '--ace-sales-panel': `${ panelWidth }px` } }>
 				<div className="ace-sales__mapwrap">
 					{ data.outlines ? (
 						<>
 							<div className="ace-sales__legend">
-								{ Object.keys( groups ).length > 1 && <SelectControl __nextHasNoMarginBottom label={ __( 'Show reps for', TD ) } value={ shownProduct } options={ Object.entries( groups ).map( ( [ value, label ] ) => ( { value, label } ) ) } onChange={ setMapProduct } /> }
+								<h2>{ __( 'Sales territories', TD ) }</h2>
+								{ Object.keys( groups ).length > 1 && (
+									<div className="ace-sales__show">
+										<strong>{ __( 'Show reps for', TD ) }</strong>
+										<GroupChecks groups={ groups } value={ shownProducts } onChange={ ( list ) => setMapProducts( list.length ? list : Object.keys( groups ) ) } />
+									</div>
+								) }
 								<ul>
-									{ people.filter( ( person ) => territories.some( ( item ) => item.enabled && repFor( item, people, shownProduct )?.id === person.id ) ).map( ( person ) => (
+									{ people.filter( ( person ) => territories.some( ( item ) => item.enabled && shownProducts.some( ( slug ) => repFor( item, people, slug )?.id === person.id ) ) ).map( ( person ) => (
 										<li key={ person.id }><span className="ace-sales__swatch" style={ { background: repColour( person, people ) } } />{ person.name }</li>
 									) ) }
-									{ territories.some( ( item ) => ! repFor( item, people, shownProduct ) ) && <li><span className="ace-sales__swatch is-hatched" />{ __( 'No rep yet', TD ) }</li> }
+									{ shownProducts.length > 1 && <li><span className="ace-sales__swatch is-striped" />{ __( 'Stripes: different reps for the ticked products', TD ) }</li> }
+									{ territories.some( ( item ) => shownProducts.some( ( slug ) => ! repFor( item, people, slug ) ) ) && <li><span className="ace-sales__swatch is-hatched" />{ __( 'Red hatching: no rep for a ticked product', TD ) }</li> }
 								</ul>
 							</div>
-							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } product={ shownProduct } selectedId={ territory?.id || 0 } onPick={ pickDistrict } />
+							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } products={ shownProducts } groups={ groups } selectedId={ territory?.id || 0 } onPick={ pickDistrict } />
 						</>
 					) : (
 						<div className="ace-sales__empty">
@@ -516,18 +589,34 @@ export default function SalesView( { active } ) {
 							{ progress && <p>{ progress }</p> }
 						</div>
 					) }
-					<p className="ace-sales__hint">
+					<p className="ace-sales__maphint">
 						{ territory
 							? __( 'Click a district to add or remove it. Hold Shift to add or remove the whole postcode area.', TD )
 							: __( 'Click the map to open the territory that covers a district.', TD ) }
 					</p>
 				</div>
 
+				<div
+					className="ace-sales__resize"
+					role="separator"
+					aria-orientation="vertical"
+					aria-label={ __( 'Resize the side panel', TD ) }
+					tabIndex={ 0 }
+					onPointerDown={ startResize }
+					onDoubleClick={ () => savePanelWidth( 0 ) }
+					onKeyDown={ ( event ) => {
+						if ( event.key === 'ArrowLeft' || event.key === 'ArrowRight' ) {
+							event.preventDefault();
+							savePanelWidth( panelWidth + ( event.key === 'ArrowLeft' ? 40 : -40 ) );
+						}
+					} }
+				/>
+
 				<div className="ace-sales__panel">
 					{ !! saved && <span className="ace-sales__saved" role="status">{ __( 'Saved', TD ) }</span> }
-					<div className="ace-sales__tabs">
+					<div className="ace-sales__tabs" role="tablist">
 						{ [ [ 'leads', __( 'Leads', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'catalogue', __( 'Products and brands', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
-							<Button key={ key } variant={ tab === key ? 'primary' : 'secondary' } onClick={ () => setTab( key ) }>{ label }</Button>
+							<button key={ key } type="button" role="tab" aria-selected={ tab === key } className={ tab === key ? 'is-active' : '' } onClick={ () => setTab( key ) }>{ label }</button>
 						) ) }
 					</div>
 
