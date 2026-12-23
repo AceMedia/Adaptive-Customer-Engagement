@@ -256,7 +256,7 @@ function CataloguePanel( { catalogue, shopBrands, busy, onSave } ) {
 	const missing = shopBrands.filter( ( name ) => ! form.brands.some( ( row ) => row.label.toLowerCase() === name.toLowerCase() ) );
 	return (
 		<div className="ace-sales__form">
-			<CatalogueList title={ __( 'Product types', TD ) } help={ __( 'What a salesperson can be responsible for, such as bins or machinery.', TD ) } rows={ form.groups } onChange={ ( groups ) => setForm( { ...form, groups } ) } />
+			<CatalogueList title={ __( 'Product types', TD ) } help={ __( 'The kinds of product a salesperson can be responsible for. Leave empty if everyone sells everything.', TD ) } rows={ form.groups } onChange={ ( groups ) => setForm( { ...form, groups } ) } />
 			<CatalogueList title={ __( 'Brands', TD ) } help={ __( 'Add brands when different people look after different brands. Leave empty if they do not.', TD ) } rows={ form.brands } onChange={ ( brands ) => setForm( { ...form, brands } ) } />
 			{ !! missing.length && (
 				<Button variant="tertiary" onClick={ () => setForm( { ...form, brands: [ ...form.brands, ...missing.map( ( label ) => ( { slug: '', label, keywords: '' } ) ) ] } ) }>
@@ -387,6 +387,7 @@ export default function SalesView( { active } ) {
 	const groups = data?.product_groups || {};
 	const brands = data?.brands || {};
 	const hasBrands = Object.keys( brands ).length > 0;
+	const gridColumns = Object.keys( groups ).length ? Object.entries( groups ) : [ [ '', __( 'Salesperson', TD ) ] ];
 	const shownProduct = mapProduct in groups ? mapProduct : Object.keys( groups )[ 0 ] || '';
 	const people = data?.people || [];
 	const territories = useMemo( () => {
@@ -433,6 +434,10 @@ export default function SalesView( { active } ) {
 
 	// One cell of the grid: make this person the one for this product in this territory.
 	const assignCell = ( item, group, personId ) => {
+		if ( ! group ) {
+			// No product types on this site: one person simply covers the territory.
+			return run( () => api( `/admin/sales/territories/${ item.id }`, 'PUT', { ...item, assignments: personId ? [ { person_id: personId, product_groups: [], brands: [] } ] : [] } ) );
+		}
 		const all = Object.keys( groups );
 		const kept = [];
 		item.assignments.forEach( ( one ) => {
@@ -494,7 +499,7 @@ export default function SalesView( { active } ) {
 					{ data.outlines ? (
 						<>
 							<div className="ace-sales__legend">
-								<SelectControl __nextHasNoMarginBottom label={ __( 'Show reps for', TD ) } value={ shownProduct } options={ Object.entries( groups ).map( ( [ value, label ] ) => ( { value, label } ) ) } onChange={ setMapProduct } />
+								{ Object.keys( groups ).length > 1 && <SelectControl __nextHasNoMarginBottom label={ __( 'Show reps for', TD ) } value={ shownProduct } options={ Object.entries( groups ).map( ( [ value, label ] ) => ( { value, label } ) ) } onChange={ setMapProduct } /> }
 								<ul>
 									{ people.filter( ( person ) => territories.some( ( item ) => item.enabled && repFor( item, people, shownProduct )?.id === person.id ) ).map( ( person ) => (
 										<li key={ person.id }><span className="ace-sales__swatch" style={ { background: repColour( person, people ) } } />{ person.name }</li>
@@ -534,7 +539,7 @@ export default function SalesView( { active } ) {
 										<thead>
 											<tr>
 												<th>{ __( 'Territory', TD ) }</th>
-												{ Object.entries( groups ).map( ( [ slug, label ] ) => <th key={ slug }>{ label }</th> ) }
+												{ gridColumns.map( ( [ slug, label ] ) => <th key={ slug }>{ label }</th> ) }
 											</tr>
 										</thead>
 										<tbody>
@@ -544,13 +549,13 @@ export default function SalesView( { active } ) {
 														<button type="button" onClick={ () => setTerritory( item ) } title={ __( 'Edit postcodes, cover and brands', TD ) }>{ item.name }</button>
 														{ ! item.enabled && <small>{ __( 'off', TD ) }</small> }
 													</th>
-													{ Object.keys( groups ).map( ( slug ) => {
+													{ gridColumns.map( ( [ slug, columnLabel ] ) => {
 														const rep = repFor( item, people, slug );
 														const others = item.assignments.filter( ( one ) => one.person_id !== rep?.id && repFor( { assignments: [ one ] }, people, slug ) ).length;
 														return (
 															<td key={ slug } className={ rep ? '' : 'is-empty' }>
 																<span className={ `ace-sales__swatch${ rep ? '' : ' is-hatched' }` } style={ { background: rep ? repColour( rep, people ) : undefined } } />
-																<select aria-label={ `${ item.name }: ${ groups[ slug ] }` } value={ rep?.id || 0 } disabled={ busy } onChange={ ( event ) => assignCell( item, slug, parseInt( event.target.value, 10 ) ) }>
+																<select aria-label={ `${ item.name }: ${ columnLabel }` } value={ rep?.id || 0 } disabled={ busy } onChange={ ( event ) => assignCell( item, slug, parseInt( event.target.value, 10 ) ) }>
 																	<option value={ 0 }>{ __( 'No one yet', TD ) }</option>
 																	{ people.map( ( one ) => <option key={ one.id } value={ one.id }>{ one.name }</option> ) }
 																</select>

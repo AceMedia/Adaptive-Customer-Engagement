@@ -41,20 +41,13 @@ final class SalesRepository {
 	 */
 	public static function catalogue(): array {
 		$saved = get_option( self::CATALOGUE_OPTION );
-		if ( is_array( $saved ) && ! empty( $saved['groups'] ) ) {
-			return array(
-				'groups'        => array_values( (array) $saved['groups'] ),
-				'brands'        => array_values( (array) ( $saved['brands'] ?? array() ) ),
-				'default_brand' => (string) ( $saved['default_brand'] ?? '' ),
-			);
-		}
+		$saved = is_array( $saved ) ? $saved : array();
+		// Nothing is assumed about what a site sells: until someone adds product types and brands
+		// on the Products and brands screen there are none, and every salesperson covers everything.
 		return array(
-			'groups'        => array(
-				array( 'slug' => 'bins', 'label' => __( 'Bins', 'adaptive-customer-engagement' ), 'keywords' => array( 'bin', 'container', 'lid', 'dumpster', 'litre' ) ),
-				array( 'slug' => 'machinery', 'label' => __( 'Machinery', 'adaptive-customer-engagement' ), 'keywords' => array( 'compactor', 'baler', 'machinery', 'machine', 'crusher', 'press' ) ),
-			),
-			'brands'        => array(),
-			'default_brand' => '',
+			'groups'        => array_values( (array) ( $saved['groups'] ?? array() ) ),
+			'brands'        => array_values( (array) ( $saved['brands'] ?? array() ) ),
+			'default_brand' => (string) ( $saved['default_brand'] ?? '' ),
 		);
 	}
 
@@ -85,9 +78,6 @@ final class SalesRepository {
 			return array_values( $out );
 		};
 		$groups = $clean( $data['groups'] ?? array() );
-		if ( ! $groups ) {
-			return self::catalogue();
-		}
 		$brands  = $clean( $data['brands'] ?? array() );
 		$default = sanitize_title( (string) ( $data['default_brand'] ?? '' ) );
 		( new self() )->forget_removed( wp_list_pluck( $groups, 'slug' ), wp_list_pluck( $brands, 'slug' ) );

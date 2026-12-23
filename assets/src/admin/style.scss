@@ -1472,7 +1472,7 @@
 	&__empty { min-height: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; border: 1px dashed #c3c4c7; border-radius: 8px; padding: 24px; text-align: center; }
 	&__hint { color: #646970; font-size: 12px; margin: 8px 0 0; }
 	&__panel { background: #fff; border: 1px solid #dcdcde; border-radius: 8px; padding: 16px; min-height: var(--ace-sales-height); box-sizing: border-box; }
-	&__grid { width: 100%; border-collapse: collapse; th, td { padding: 8px 6px; border-bottom: 1px solid #f0f0f1; text-align: left; vertical-align: middle; } thead th { position: sticky; top: var(--ace-admin-sticky-top); background: #fff; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #50575e; z-index: 1; } tbody th button { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: #1d2327; cursor: pointer; text-align: left; &:hover { color: #2271b1; text-decoration: underline; } } td { white-space: nowrap; } td .ace-sales__swatch { display: inline-block; vertical-align: middle; margin-right: 8px; } select { max-width: calc(100% - 26px); min-height: 34px; } small { display: block; margin: 2px 0 0 22px; color: #646970; } td.is-empty select { border-color: #c92a2a; color: #c92a2a; } tr.is-off { opacity: .55; } }
+	&__grid { width: 100%; border-collapse: collapse; th, td { padding: 8px 6px; border-bottom: 1px solid #f0f0f1; text-align: left; vertical-align: middle; } thead th { position: sticky; top: -16px; background: #fff; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #50575e; z-index: 1; } tbody th button { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: #1d2327; cursor: pointer; text-align: left; &:hover { color: #2271b1; text-decoration: underline; } } td { white-space: nowrap; } td .ace-sales__swatch { display: inline-block; vertical-align: middle; margin-right: 8px; } select { max-width: calc(100% - 26px); min-height: 34px; } small { display: block; margin: 2px 0 0 22px; color: #646970; } td.is-empty select { border-color: #c92a2a; color: #c92a2a; } tr.is-off { opacity: .55; } }
 	&__tabs, &__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 	&__tabs { margin-bottom: 16px; }
 	&__actions { margin-top: 16px; }
@@ -1491,4 +1491,56 @@
 	&__swatch { grid-row: 1 / span 2; width: 14px; height: 14px; border-radius: 3px; align-self: center; &.is-hatched { background: repeating-linear-gradient(45deg, #c92a2a 0 2px, #f1f3f5 2px 6px); border: 1px solid #c92a2a; } }
 	&__legend { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; margin-bottom: 10px; ul { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; } li { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; } }
 	@media (max-width: 1100px) { &__layout { grid-template-columns: 1fr; } &__mapwrap { position: static; height: 560px; } &__panel { min-height: 0; } }
+}
+
+// App mode: on desktop the plugin's screens fill the window like an application. The page itself
+// never scrolls; the menu and the content area each scroll inside themselves, and the WordPress
+// footer is hidden. Phones keep the ordinary flowing page.
+@media (min-width: 783px) {
+	// WordPress's own menu can be taller than the window, which stretches the page. Here it
+	// scrolls inside itself, so the page stays one window high.
+	html:has(body.ace-admin-screen) { overflow: hidden; }
+	body.ace-admin-screen { overflow: hidden; height: calc(100vh - 32px); min-height: 0; }
+	.ace-admin-screen {
+		#wpwrap { height: calc(100vh - 32px); min-height: 0; overflow: hidden; }
+		#adminmenuback { position: fixed; top: 0; bottom: 0; }
+		#adminmenuwrap { position: fixed !important; top: 32px !important; bottom: 0 !important; margin: 0 !important; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; }
+		#wpfooter { display: none; }
+		#wpcontent { padding-left: 0; }
+		#wpbody-content { padding-bottom: 0; float: none; overflow: hidden; }
+		#wpbody-content > .clear { display: none; }
+
+		.ace-admin-wrap { --ace-admin-bar: 32px; margin: 0; height: calc(100vh - var(--ace-admin-bar)); overflow: hidden; }
+		#ace-admin-root { margin-top: 0; height: 100%; }
+		.ace-admin-shell { height: 100%; align-items: stretch; gap: 0; grid-template-columns: clamp(210px, 17vw, 280px) minmax(0, 1fr); }
+
+		.ace-admin-sidebar {
+			position: static;
+			height: 100%;
+			max-height: none;
+			border-radius: 0;
+			box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.08), 6px 0 24px rgba(15, 23, 42, 0.12);
+			padding: 24px 18px 28px;
+			background: linear-gradient(180deg, #172a46 0%, #1d3557 30%, #294d73 72%, #336699 100%);
+		}
+
+		.ace-admin-main { height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+		.ace-admin-main__inner { display: flex; flex-direction: column; min-height: 100%; padding: 20px clamp(16px, 1.6vw, 28px) 24px; }
+		.ace-admin-hero { padding: 18px 24px; margin-bottom: 16px; }
+		.ace-admin-view { flex: 1 1 auto; min-height: 0; }
+
+		// The sales screen fits the window exactly: the map takes the height and the panel scrolls.
+		.ace-admin-main__inner:has(.ace-sales) { height: 100%; min-height: 560px; }
+		.ace-admin-view:has(.ace-sales) { display: flex; flex-direction: column; }
+		.ace-admin-screen-mount:has(> .ace-sales) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+		.ace-sales { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+		.ace-sales__layout { flex: 1 1 auto; min-height: 0; align-items: stretch; grid-template-rows: minmax(0, 1fr); }
+		.ace-sales__mapwrap { position: static; height: auto; min-height: 0; }
+		.ace-sales__panel { min-height: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+	}
+	.ace-admin-screen.folded, .ace-admin-screen.auto-fold { .ace-admin-wrap { margin: 0; } }
+}
+@media (min-width: 783px) and (max-width: 1100px) {
+	.ace-admin-screen .ace-admin-main__inner:has(.ace-sales) { height: auto; }
+	.ace-admin-screen .ace-sales__panel { height: auto; overflow: visible; }
 }

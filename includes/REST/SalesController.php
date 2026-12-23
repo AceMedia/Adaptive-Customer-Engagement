@@ -106,10 +106,6 @@ final class SalesController {
 	}
 
 	public function save_catalogue( WP_REST_Request $request ) {
-		$named = array_filter( (array) ( $request->get_json_params()['groups'] ?? array() ), static function ( $row ): bool { return '' !== trim( (string) ( $row['label'] ?? '' ) ); } );
-		if ( ! $named ) {
-			return new WP_Error( 'ace_sales_catalogue_empty', __( 'Keep at least one product type.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
-		}
 		SalesRepository::save_catalogue( (array) $request->get_json_params() );
 		return rest_ensure_response( $this->payload() );
 	}
