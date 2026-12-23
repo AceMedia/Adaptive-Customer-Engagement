@@ -378,7 +378,7 @@ final class LeadRouter {
 	}
 
 	private static function admin_url(): string {
-		return admin_url( 'admin.php?page=adaptive-customer-engagement-sales#leads' );
+		return admin_url( 'admin.php?page=adaptive-customer-engagement-sales&ace_tab=leads' );
 	}
 
 	private function send( string $to, string $subject, string $body ): bool {

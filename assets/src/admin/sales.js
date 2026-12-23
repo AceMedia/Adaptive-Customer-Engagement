@@ -220,7 +220,7 @@ export default function SalesView( { active } ) {
 	const [ error, setError ] = useState( '' );
 	const [ notice, setNotice ] = useState( '' );
 	const [ busy, setBusy ] = useState( false );
-	const [ tab, setTab ] = useState( window.location.hash.includes( 'leads' ) ? 'leads' : 'territories' );
+	const [ tab, setTab ] = useState( new URLSearchParams( window.location.search ).get( 'ace_tab' ) === 'leads' ? 'leads' : 'territories' );
 	const [ territory, setTerritory ] = useState( null );
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
