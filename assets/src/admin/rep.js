@@ -27,7 +27,7 @@ function RepMap( { config } ) {
 						</div>
 					</div>
 				</div>
-				<TerritoryMap outlines={ config.outlines } territories={ config.territories } people={ config.people } products={ products } groups={ config.groups } selectedId={ 0 } onPick={ () => {} } leads={ config.leads } leadKinds={ kinds } focus />
+				<TerritoryMap outlines={ config.outlines } territories={ config.territories } people={ config.people } products={ products } groups={ config.groups } selectedId={ 0 } onPick={ () => {} } leads={ config.leads } leadKinds={ kinds } focus showGaps={ false } />
 			</div>
 		</div>
 	);

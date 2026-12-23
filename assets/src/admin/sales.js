@@ -186,9 +186,10 @@ const escapeHtml = ( text ) => String( text ?? '' ).replace( /[&<>"]/g, ( char )
 /**
  * The territory map. `leads` (each { kind, postcode, title, sub }) are drawn as markers on the
  * district they came from, limited to `leadKinds`. With `focus` the map opens on the territories
- * it was given, which is how a salesperson sees just their own patch.
+ * it was given, which is how a salesperson sees just their own patch; `showGaps` off leaves
+ * out the red hatching for products nobody covers, which is a manager's concern.
  */
-export function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick, leads = [], leadKinds = [ 'hot', 'warm' ], focus = false } ) {
+export function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick, leads = [], leadKinds = [ 'hot', 'warm' ], focus = false, showGaps = true } ) {
 	const node = useRef( null );
 	const map = useRef( null );
 	const features = useRef( null );
@@ -302,7 +303,7 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 			} else {
 				delete feature.properties.pattern;
 			}
-			feature.properties.norep = cover?.missing ? 1 : 0;
+			feature.properties.norep = showGaps && cover?.missing ? 1 : 0;
 			feature.properties.selected = owner && owner.id === selectedId ? 1 : 0;
 			feature.properties.label = owner ? `<em>${ owner.name }${ owner.enabled ? '' : ` (${ __( 'off', TD ) })` }</em><br>${ cover.lines }` : '';
 		} );

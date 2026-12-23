@@ -109,10 +109,18 @@ final class RepWorkspace {
 		}
 		$coverage = $this->coverage( $person );
 		$groups   = SalesRepository::product_groups();
-		$names    = array();
-		foreach ( $this->sales->people() as $one ) {
-			$names[] = array( 'id' => (int) $one['id'], 'name' => $one['name'], 'product_groups' => array_values( (array) $one['product_groups'] ) );
+		// The map is told about this person alone, so it colours only what they cover, in one colour,
+		// and for the product types they sell. Colleagues' cover is not drawn.
+		$names = array( array( 'id' => (int) $person['id'], 'name' => $person['name'], 'product_groups' => array_values( (array) $person['product_groups'] ) ) );
+		$sells = array();
+		foreach ( $coverage as $entry ) {
+			if ( ! $entry['groups'] ) {
+				$sells = array_keys( $groups );
+				break;
+			}
+			$sells = array_merge( $sells, $entry['groups'] );
 		}
+		$own_groups = array_intersect_key( $groups, array_flip( $sells ) );
 		$leads = array();
 		$mine  = $wpdb->get_results( $wpdb->prepare( 'SELECT kind, postcode, product_group, contact_company, contact_name FROM ' . Schema::table_name( 'sales_leads' ) . " WHERE person_id = %d AND status <> 'closed' ORDER BY created_at DESC LIMIT 200", (int) $person['id'] ), ARRAY_A ) ?: array();
 		foreach ( $mine as $row ) {
@@ -138,7 +146,7 @@ final class RepWorkspace {
 					'outlines'    => trailingslashit( wp_upload_dir()['baseurl'] ) . 'ace-engagement/geo/uk-postcode-districts.geojson?v=' . filemtime( $file ),
 					'territories' => array_values( wp_list_pluck( $coverage, 'territory' ) ),
 					'people'      => $names,
-					'groups'      => $groups,
+					'groups'      => $own_groups,
 					'leads'       => $leads,
 				)
 			) . ';',
