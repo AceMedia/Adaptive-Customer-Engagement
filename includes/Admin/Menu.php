@@ -131,6 +131,7 @@ final class Menu {
 					'adminUrl'     => esc_url_raw( ace_adaptive_customer_engagement_make_local_url( admin_url( 'admin.php' ) ) ),
 					'adminPostUrl' => esc_url_raw( ace_adaptive_customer_engagement_make_local_url( admin_url( 'admin-post.php' ) ) ),
 					'page'         => sanitize_key( (string) str_replace( self::PAGE_SLUG_PREFIX, '', $_GET['page'] ?? self::TOP_LEVEL_SLUG ) ),
+					'tab'          => sanitize_key( (string) ( $_GET['ace_tab'] ?? '' ) ),
 					'logoUrl'      => esc_url_raw( ACE_ADAPTIVE_CUSTOMER_ENGAGEMENT_PLUGIN_URL . 'assets/images/ace-media-logo.png' ),
 					'siteIconUrl'  => esc_url_raw( get_site_icon_url( 96 ) ?: '' ),
 					/**
