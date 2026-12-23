@@ -7,6 +7,8 @@
 
 namespace ACE\AdaptiveCustomerEngagement\REST;
 
+use ACE\AdaptiveCustomerEngagement\Database\Schema;
+use ACE\AdaptiveCustomerEngagement\Sales\LeadRouter;
 use ACE\AdaptiveCustomerEngagement\Sales\SalesRepository;
 use ACE\AdaptiveCustomerEngagement\Security\Capabilities;
 use WP_Error;
@@ -45,6 +47,9 @@ final class SalesController {
 			array( '/admin/sales/seed-zones', 'POST', 'seed_zones' ),
 			array( '/admin/sales/resolve', 'GET', 'resolve' ),
 			array( '/admin/sales/outlines', 'POST', 'fetch_outlines' ),
+			array( '/admin/sales/leads', 'GET', 'leads' ),
+			array( '/admin/sales/leads/(?P<id>\d+)', 'PUT', 'update_lead' ),
+			array( '/admin/sales/defaults', 'POST', 'save_defaults' ),
 		);
 		foreach ( $routes as $route ) {
 			register_rest_route(
@@ -112,6 +117,54 @@ final class SalesController {
 				'tried'     => $result['tried'],
 			)
 		);
+	}
+
+	public function leads( WP_REST_Request $request ): WP_REST_Response {
+		global $wpdb;
+		$table  = Schema::table_name( 'sales_leads' );
+		$where  = array( '1=1' );
+		$values = array();
+		if ( in_array( $request['status'], array( 'new', 'contacted', 'closed' ), true ) ) {
+			$where[]  = 'status = %s';
+			$values[] = $request['status'];
+		}
+		if ( in_array( $request['kind'], array( 'hot', 'warm' ), true ) ) {
+			$where[]  = 'kind = %s';
+			$values[] = $request['kind'];
+		}
+		if ( '' !== (string) $request['person'] ) {
+			$where[]  = absint( $request['person'] ) ? 'person_id = %d' : 'person_id IS NULL AND %d = 0';
+			$values[] = absint( $request['person'] );
+		}
+		$values[] = 200;
+		$rows     = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE " . implode( ' AND ', $where ) . ' ORDER BY created_at DESC LIMIT %d', $values ), ARRAY_A ) ?: array();
+		foreach ( $rows as &$row ) {
+			$row['reasons']   = json_decode( (string) $row['reasons'], true ) ?: array();
+			$row['order_url'] = $row['order_id'] ? admin_url( 'post.php?action=edit&post=' . (int) $row['order_id'] ) : '';
+		}
+		$counts = $wpdb->get_results( "SELECT person_id, COUNT(*) AS leads, SUM(website_introduction) AS introductions, SUM(status = 'new') AS waiting FROM {$table} GROUP BY person_id", ARRAY_A ) ?: array();
+		return rest_ensure_response( array( 'leads' => $rows, 'counts' => $counts ) );
+	}
+
+	public function update_lead( WP_REST_Request $request ) {
+		global $wpdb;
+		$data   = (array) $request->get_json_params();
+		$change = array( 'updated_at' => current_time( 'mysql', true ) );
+		if ( in_array( $data['status'] ?? '', array( 'new', 'contacted', 'closed' ), true ) ) {
+			$change['status']       = $data['status'];
+			$change['contacted_at'] = 'new' === $data['status'] ? null : $change['updated_at'];
+		}
+		if ( array_key_exists( 'person_id', $data ) ) {
+			$change['person_id']    = absint( $data['person_id'] ) ?: null;
+			$change['route_reason'] = 'reassigned';
+		}
+		$wpdb->update( Schema::table_name( 'sales_leads' ), $change, array( 'id' => absint( $request['id'] ) ) );
+		return $this->leads( new WP_REST_Request( 'GET' ) );
+	}
+
+	public function save_defaults( WP_REST_Request $request ): WP_REST_Response {
+		LeadRouter::save_defaults( (array) $request->get_json_params() );
+		return rest_ensure_response( $this->payload() );
 	}
 
 	/**
@@ -207,6 +260,7 @@ final class SalesController {
 			'users'          => $users,
 			'has_zones'      => class_exists( '\WC_Shipping_Zones' ),
 			'outlines'       => $this->outline_url(),
+			'lead_defaults'  => LeadRouter::defaults(),
 		);
 	}
 }

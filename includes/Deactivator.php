@@ -20,5 +20,6 @@ final class Deactivator {
 	public static function deactivate(): void {
 		Capabilities::remove();
 		wp_clear_scheduled_hook( 'ace_purge_expired_raw_data' );
+		wp_clear_scheduled_hook( 'ace_sales_lead_digest' );
 	}
 }

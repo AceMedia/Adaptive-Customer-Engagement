@@ -141,12 +141,86 @@ function TerritoryMap( { outlines, territories, people, selectedId, onPick } ) {
 	return <div ref={ node } className="ace-sales__map" />;
 }
 
+const REASONS = {
+	enquiry: __( 'Asked to be contacted', TD ),
+	items: __( 'Large number of items', TD ),
+	value: __( 'High order value', TD ),
+	public_body: __( 'Council, government or education', TD ),
+	new_business: __( 'Not an existing customer', TD ),
+	repeat_views: __( 'Repeat product views', TD ),
+};
+
+function LeadsPanel( { people, groups, defaults, onSaveDefaults, busy } ) {
+	const [ state, setState ] = useState( null );
+	const [ filter, setFilter ] = useState( 'new' );
+	const [ form, setForm ] = useState( defaults );
+	const [ showDefaults, setShowDefaults ] = useState( false );
+	const load = ( status = filter ) => api( `/admin/sales/leads${ status ? `?status=${ status }` : '' }` ).then( setState ).catch( () => setState( { leads: [], counts: [] } ) );
+	useEffect( () => {
+		load();
+	}, [ filter ] );
+	const update = async ( id, change ) => {
+		await api( `/admin/sales/leads/${ id }`, 'PUT', change );
+		load();
+	};
+	const names = Object.fromEntries( people.map( ( one ) => [ one.id, one.name ] ) );
+	if ( ! state ) {
+		return <Spinner />;
+	}
+	return (
+		<div className="ace-sales__form">
+			<SelectControl __nextHasNoMarginBottom label={ __( 'Show', TD ) } value={ filter } options={ [ { value: 'new', label: __( 'Waiting for a reply', TD ) }, { value: 'contacted', label: __( 'Contacted', TD ) }, { value: 'closed', label: __( 'Closed', TD ) }, { value: '', label: __( 'All', TD ) } ] } onChange={ setFilter } />
+			{ ! state.leads.length && <p>{ __( 'No leads here yet.', TD ) }</p> }
+			{ state.leads.map( ( lead ) => (
+				<div key={ lead.id } className={ `ace-sales__lead is-${ lead.kind }` }>
+					<strong>
+						<span className="ace-sales__badge">{ lead.kind === 'hot' ? __( 'Hot', TD ) : __( 'Warm', TD ) }</span>
+						{ lead.contact_company || lead.contact_name || lead.postcode || __( 'Unknown', TD ) }
+					</strong>
+					<span>{ [ lead.contact_name, lead.contact_email, lead.contact_phone ].filter( Boolean ).join( ' · ' ) }</span>
+					<span>{ [ lead.postcode, groups[ lead.product_group ], lead.item_count > 0 && sprintf( /* translators: %d: items */ __( '%d items', TD ), lead.item_count ), Number( lead.order_total ) > 0 && Number( lead.order_total ).toLocaleString( undefined, { style: 'currency', currency: 'GBP' } ) ].filter( Boolean ).join( ' · ' ) }</span>
+					{ lead.summary && <span>{ lead.summary }</span> }
+					<span>{ lead.reasons.map( ( reason ) => REASONS[ reason ] || reason ).join( ', ' ) }{ Number( lead.website_introduction ) ? ` · ${ __( 'Website introduction', TD ) }` : '' }{ Number( lead.existing_client ) ? ` · ${ __( 'Existing customer', TD ) }` : '' }</span>
+					<SelectControl
+						__nextHasNoMarginBottom
+						label={ __( 'Salesperson', TD ) }
+						value={ lead.person_id || 0 }
+						options={ [ { value: 0, label: __( 'Nobody yet', TD ) }, ...people.map( ( one ) => ( { value: one.id, label: one.name } ) ) ] }
+						onChange={ ( id ) => update( lead.id, { person_id: Number( id ) } ) }
+					/>
+					<div className="ace-sales__actions">
+						{ lead.status === 'new' && <Button variant="primary" onClick={ () => update( lead.id, { status: 'contacted' } ) }>{ __( 'Mark contacted', TD ) }</Button> }
+						{ lead.status !== 'closed' && <Button variant="secondary" onClick={ () => update( lead.id, { status: 'closed' } ) }>{ __( 'Close', TD ) }</Button> }
+						{ lead.order_url && <Button variant="link" href={ lead.order_url }>{ __( 'Open order', TD ) }</Button> }
+					</div>
+				</div>
+			) ) }
+			{ !! state.counts.length && (
+				<p className="ace-sales__hint">
+					{ state.counts.map( ( row ) => `${ names[ row.person_id ] || __( 'Unassigned', TD ) }: ${ row.leads } ${ __( 'leads', TD ) }, ${ row.introductions } ${ __( 'website introductions', TD ) }` ).join( ' · ' ) }
+				</p>
+			) }
+			<Button variant="tertiary" onClick={ () => setShowDefaults( ! showDefaults ) }>{ __( 'Lead settings', TD ) }</Button>
+			{ showDefaults && (
+				<>
+					<TextControl __nextHasNoMarginBottom type="number" min="0" label={ __( 'Hot when the basket has at least this many items', TD ) } value={ form.hot_min_items } onChange={ ( value ) => setForm( { ...form, hot_min_items: Number( value ) } ) } />
+					<TextControl __nextHasNoMarginBottom type="number" min="0" label={ __( 'Hot when the basket is worth at least', TD ) } value={ form.hot_min_total } onChange={ ( value ) => setForm( { ...form, hot_min_total: Number( value ) } ) } />
+					<TextControl __nextHasNoMarginBottom type="number" min="1" label={ __( 'Warm after this many product pages in a day', TD ) } value={ form.warm_min_views } onChange={ ( value ) => setForm( { ...form, warm_min_views: Number( value ) } ) } />
+					<TextControl __nextHasNoMarginBottom type="number" min="0" max="23" label={ __( 'Send the digest at this hour (0 to 23)', TD ) } value={ form.digest_hour } onChange={ ( value ) => setForm( { ...form, digest_hour: Number( value ) } ) } />
+					<TextControl __nextHasNoMarginBottom type="email" label={ __( 'Send leads nobody covers to', TD ) } value={ form.unassigned_email } onChange={ ( value ) => setForm( { ...form, unassigned_email: value } ) } />
+					<Button variant="primary" disabled={ busy } onClick={ () => onSaveDefaults( form ) }>{ __( 'Save lead settings', TD ) }</Button>
+				</>
+			) }
+		</div>
+	);
+}
+
 export default function SalesView( { active } ) {
 	const [ data, setData ] = useState( null );
 	const [ error, setError ] = useState( '' );
 	const [ notice, setNotice ] = useState( '' );
 	const [ busy, setBusy ] = useState( false );
-	const [ tab, setTab ] = useState( 'territories' );
+	const [ tab, setTab ] = useState( window.location.hash.includes( 'leads' ) ? 'leads' : 'territories' );
 	const [ territory, setTerritory ] = useState( null );
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
@@ -273,7 +347,7 @@ export default function SalesView( { active } ) {
 
 				<div className="ace-sales__panel">
 					<div className="ace-sales__tabs">
-						{ [ [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
+						{ [ [ 'leads', __( 'Leads', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
 							<Button key={ key } variant={ tab === key ? 'primary' : 'secondary' } onClick={ () => setTab( key ) }>{ label }</Button>
 						) ) }
 					</div>
@@ -416,6 +490,10 @@ export default function SalesView( { active } ) {
 								) }
 							</div>
 						</div>
+					) }
+
+					{ tab === 'leads' && (
+						<LeadsPanel people={ people } groups={ groups } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
 					) }
 
 					{ tab === 'test' && (

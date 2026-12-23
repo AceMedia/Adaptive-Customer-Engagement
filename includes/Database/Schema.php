@@ -10,7 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Database;
 defined( 'ABSPATH' ) || exit;
 
 final class Schema {
-	public const SCHEMA_VERSION        = '0.1.17';
+	public const SCHEMA_VERSION        = '0.1.18';
 	public const SCHEMA_VERSION_OPTION = 'ace_schema_version';
 
 	/**
@@ -376,6 +376,42 @@ final class Schema {
 			KEY source_ref (source, source_ref)
 		) {$collate};";
 
+		// Leads passed to salespeople. source plus source_ref stops the same form, order or visit being raised twice.
+		$tables[] = 'CREATE TABLE ' . self::table_name( 'sales_leads' ) . " (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			kind VARCHAR(8) NOT NULL DEFAULT 'hot',
+			source VARCHAR(16) NOT NULL,
+			source_ref VARCHAR(100) NOT NULL,
+			status VARCHAR(16) NOT NULL DEFAULT 'new',
+			person_id BIGINT UNSIGNED NULL,
+			territory_id BIGINT UNSIGNED NULL,
+			route_reason VARCHAR(32) NULL,
+			company_id BIGINT UNSIGNED NULL,
+			session_id BIGINT UNSIGNED NULL,
+			order_id BIGINT UNSIGNED NULL,
+			postcode VARCHAR(32) NULL,
+			product_group VARCHAR(64) NULL,
+			contact_name VARCHAR(190) NULL,
+			contact_email VARCHAR(190) NULL,
+			contact_phone VARCHAR(64) NULL,
+			contact_company VARCHAR(190) NULL,
+			summary TEXT NULL,
+			reasons TEXT NULL,
+			item_count INT UNSIGNED NOT NULL DEFAULT 0,
+			order_total DECIMAL(12,2) NOT NULL DEFAULT 0,
+			website_introduction TINYINT(1) NOT NULL DEFAULT 0,
+			existing_client TINYINT(1) NOT NULL DEFAULT 0,
+			notified_at DATETIME NULL,
+			digest_sent_at DATETIME NULL,
+			contacted_at DATETIME NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY source_ref (source, source_ref),
+			KEY person_status (person_id, status),
+			KEY created_at (created_at)
+		) {$collate};";
+
 		$tables[] = 'CREATE TABLE ' . self::table_name( 'form_submissions' ) . " (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			session_id BIGINT UNSIGNED NULL,
@@ -523,6 +559,7 @@ final class Schema {
 			self::table_name( 'basket_events' ),
 			self::table_name( 'sales_people' ),
 			self::table_name( 'sales_territories' ),
+			self::table_name( 'sales_leads' ),
 		);
 	}
 

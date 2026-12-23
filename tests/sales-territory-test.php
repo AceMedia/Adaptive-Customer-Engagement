@@ -57,5 +57,30 @@ check( 'swansea not sheffield', $r['reason'], 'no_territory' );
 $r = R::resolve( 'S6 2AB', 'bins', $territories, $people, 'US', '2027-01-04' );
 check( 'other country', $r['reason'], 'no_territory' );
 
+
+require dirname( __DIR__ ) . '/includes/Sales/LeadClassifier.php';
+use ACE\AdaptiveCustomerEngagement\Sales\LeadClassifier as L;
+
+$t = L::thresholds( array( 'hot_min_total' => 8000 ), array( 'settings' => array( 'hot_min_items' => 100, 'hot_min_total' => 0, 'notify' => 'digest' ) ) );
+check( 'person items override', $t['hot_min_items'], 100 );
+check( 'site total kept when person has none', $t['hot_min_total'], 8000 );
+check( 'person notify', $t['notify'], 'digest' );
+$d = L::thresholds( array() );
+check( 'two bins is not a lead', L::classify_order( array( 'item_count' => 2, 'total' => 900, 'has_company' => true ), $d )['kind'], '' );
+check( 'big basket is hot', L::classify_order( array( 'item_count' => 40, 'total' => 900 ), $d ), array( 'kind' => 'hot', 'reasons' => array( 'items' ) ) );
+check( 'big value new business', L::classify_order( array( 'item_count' => 1, 'total' => 50000, 'has_company' => true ), $d )['reasons'], array( 'value', 'new_business' ) );
+check( 'existing client not new business', L::classify_order( array( 'item_count' => 1, 'total' => 50000, 'has_company' => true, 'existing_client' => true ), $d )['reasons'], array( 'value' ) );
+check( 'council small order is hot', L::classify_order( array( 'item_count' => 1, 'total' => 300, 'company_type' => 'government', 'has_company' => true ), $d )['reasons'], array( 'public_body', 'new_business' ) );
+check( 'warm visit', L::is_warm_visit( array( 'product_views' => 4, 'confidence' => 'likely', 'company_type' => 'government' ), $d ), true );
+check( 'broadband is never warm', L::is_warm_visit( array( 'product_views' => 9, 'confidence' => 'likely', 'company_type' => 'isp' ), $d ), false );
+check( 'weak match is not warm', L::is_warm_visit( array( 'product_views' => 9, 'confidence' => 'weak' ), $d ), false );
+check( 'postcode in text', L::find_postcode( 'We are at 3 High St, Norwich nr1 3ab thanks' ), 'NR1 3AB' );
+$words = array( 'bins' => array( 'bin', 'container' ), 'machinery' => array( 'compactor', 'baler' ) );
+check( 'machinery text', L::group_for_text( 'Quote for a static compactor and a baler', $words ), 'machinery' );
+check( 'bins text', L::group_for_text( '12 x 1100 litre bins', $words ), 'bins' );
+check( 'no group', L::group_for_text( 'hello', $words ), '' );
+$c = L::contact_from_fields( array( 'first_name' => 'Sam', 'last_name' => 'Lee', 'your_email' => 'sam@norwich.gov.uk', 'organisation' => 'Norwich City Council', 'telephone' => '01603 000000', 'message' => 'Need 12 bins delivered to NR1 3AB' ) );
+check( 'contact', array( $c['name'], $c['email'], $c['company'], $c['phone'], $c['postcode'] ), array( 'Sam Lee', 'sam@norwich.gov.uk', 'Norwich City Council', '01603 000000', 'NR1 3AB' ) );
+
 echo $fails ? "$fails failed\n" : "sales territory tests passed\n";
 exit( $fails ? 1 : 0 );
