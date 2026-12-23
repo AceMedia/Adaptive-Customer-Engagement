@@ -90,6 +90,7 @@ final class SalesRepository {
 		}
 		$brands  = $clean( $data['brands'] ?? array() );
 		$default = sanitize_title( (string) ( $data['default_brand'] ?? '' ) );
+		( new self() )->forget_removed( wp_list_pluck( $groups, 'slug' ), wp_list_pluck( $brands, 'slug' ) );
 		update_option(
 			self::CATALOGUE_OPTION,
 			array(
@@ -206,6 +207,43 @@ final class SalesRepository {
 	}
 
 	/**
+	 * Take product types and brands that no longer exist off every salesperson and territory.
+	 *
+	 * Without this, someone left holding only a removed brand would look brand-specific for ever
+	 * and never be offered a lead for a brand that does exist.
+	 *
+	 * @param array<int, string> $groups Product type slugs that remain.
+	 * @param array<int, string> $brands Brand slugs that remain.
+	 * @return void
+	 */
+	private function forget_removed( array $groups, array $brands ): void {
+		global $wpdb;
+		$keep = static function ( $list, array $allowed ): array {
+			return array_values( array_intersect( (array) $list, $allowed ) );
+		};
+		foreach ( $this->people() as $person ) {
+			$next = array( 'product_groups' => $keep( $person['product_groups'], $groups ), 'brands' => $keep( $person['brands'], $brands ) );
+			if ( $next['product_groups'] !== array_values( (array) $person['product_groups'] ) || $next['brands'] !== array_values( (array) $person['brands'] ) ) {
+				$wpdb->update( Schema::table_name( 'sales_people' ), array_map( 'wp_json_encode', $next ), array( 'id' => $person['id'] ) );
+			}
+		}
+		foreach ( $this->territories() as $territory ) {
+			$next = array();
+			foreach ( (array) $territory['assignments'] as $assignment ) {
+				$had = array_filter( (array) ( $assignment['product_groups'] ?? array() ) );
+				$now = $keep( $had, $groups );
+				if ( $had && ! $now ) {
+					continue; // They were on this territory only for a product type that has gone.
+				}
+				$next[] = array_merge( $assignment, array( 'product_groups' => $now, 'brands' => $keep( $assignment['brands'] ?? array(), $brands ) ) );
+			}
+			if ( wp_json_encode( $next ) !== wp_json_encode( array_values( (array) $territory['assignments'] ) ) ) {
+				$wpdb->update( Schema::table_name( 'sales_territories' ), array( 'assignments' => wp_json_encode( $next ) ), array( 'id' => $territory['id'] ) );
+			}
+		}
+	}
+
+	/**
 	 * Delete a salesperson and take them off every territory.
 	 *
 	 * @param int $id Person ID.
@@ -318,6 +356,10 @@ final class SalesRepository {
 	private function write( string $table, array $row, int $id ): int {
 		global $wpdb;
 		if ( $id ) {
+			// An update that matches no row reports success, so check the row is there first.
+			if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . Schema::table_name( $table ) . ' WHERE id = %d', $id ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				return 0;
+			}
 			return false === $wpdb->update( Schema::table_name( $table ), $row, array( 'id' => $id ) ) ? 0 : $id;
 		}
 		$row['created_at'] = $row['updated_at'];

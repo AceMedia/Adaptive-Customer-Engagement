@@ -131,6 +131,23 @@ function hatchImage() {
 	return { width: size, height: size, data };
 }
 
+// Brand tick-boxes that are always there, with a way to add a brand on the spot.
+function BrandChecks( { brands, value, onChange, onAdd, shopBrands = [], busy } ) {
+	const [ name, setName ] = useState( '' );
+	const missing = shopBrands.filter( ( label ) => ! Object.values( brands ).some( ( have ) => have.toLowerCase() === label.toLowerCase() ) );
+	const add = ( labels ) => onAdd( labels ).then( () => setName( '' ) );
+	return (
+		<div className="ace-sales__brands">
+			{ Object.keys( brands ).length ? <GroupChecks groups={ brands } value={ value } onChange={ onChange } /> : <p className="ace-sales__hint">{ __( 'No brands have been set up yet. Add the first one here.', TD ) }</p> }
+			<div className="ace-sales__addbrand">
+				<TextControl __nextHasNoMarginBottom label={ __( 'Add a brand', TD ) } hideLabelFromVision placeholder={ __( 'New brand name', TD ) } value={ name } onChange={ setName } />
+				<Button variant="secondary" disabled={ busy || ! name.trim() } onClick={ () => add( [ name.trim() ] ) }>{ __( 'Add brand', TD ) }</Button>
+				{ !! missing.length && <Button variant="tertiary" disabled={ busy } onClick={ () => add( missing ) }>{ sprintf( /* translators: %d: number of brands */ __( 'Add the %d from the shop', TD ), missing.length ) }</Button> }
+			</div>
+		</div>
+	);
+}
+
 function TerritoryMap( { outlines, territories, people, product, selectedId, onPick } ) {
 	const node = useRef( null );
 	const map = useRef( null );
@@ -264,12 +281,13 @@ function LeadsPanel( { people, groups, brands, defaults, onSaveDefaults, busy } 
 	const [ filter, setFilter ] = useState( 'new' );
 	const [ form, setForm ] = useState( defaults );
 	const [ showDefaults, setShowDefaults ] = useState( false );
-	const load = ( status = filter ) => api( `/admin/sales/leads${ status ? `?status=${ status }` : '' }` ).then( setState ).catch( () => setState( { leads: [], counts: [] } ) );
+	const [ failed, setFailed ] = useState( '' );
+	const load = ( status = filter ) => api( `/admin/sales/leads${ status ? `?status=${ status }` : '' }` ).then( ( next ) => { setFailed( '' ); setState( next ); } ).catch( ( failure ) => { setFailed( failure.message || __( 'The leads could not be loaded.', TD ) ); setState( ( had ) => had || { leads: [], counts: [] } ); } );
 	useEffect( () => {
 		load();
 	}, [ filter ] );
 	const update = async ( id, change ) => {
-		await api( `/admin/sales/leads/${ id }`, 'PUT', change );
+		await api( `/admin/sales/leads/${ id }`, 'PUT', change ).catch( ( failure ) => setFailed( failure.message ) );
 		load();
 	};
 	const names = Object.fromEntries( people.map( ( one ) => [ one.id, one.name ] ) );
@@ -279,7 +297,8 @@ function LeadsPanel( { people, groups, brands, defaults, onSaveDefaults, busy } 
 	return (
 		<div className="ace-sales__form">
 			<SelectControl __nextHasNoMarginBottom label={ __( 'Show', TD ) } value={ filter } options={ [ { value: 'new', label: __( 'Waiting for a reply', TD ) }, { value: 'contacted', label: __( 'Contacted', TD ) }, { value: 'closed', label: __( 'Closed', TD ) }, { value: '', label: __( 'All', TD ) } ] } onChange={ setFilter } />
-			{ ! state.leads.length && <p>{ __( 'No leads here yet.', TD ) }</p> }
+			{ failed && <Notice status="error" isDismissible={ false }>{ failed }</Notice> }
+			{ ! failed && ! state.leads.length && <p>{ __( 'No leads here yet.', TD ) }</p> }
 			{ state.leads.map( ( lead ) => (
 				<div key={ lead.id } className={ `ace-sales__lead is-${ lead.kind }` }>
 					<strong>
@@ -334,6 +353,11 @@ export default function SalesView( { active } ) {
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
 	const [ mapProduct, setMapProduct ] = useState( '' );
+	const [ saved, setSaved ] = useState( 0 );
+	useEffect( () => {
+		const timer = saved ? setTimeout( () => setSaved( 0 ), 2500 ) : 0;
+		return () => clearTimeout( timer );
+	}, [ saved ] );
 	const [ test, setTest ] = useState( { postcode: '', product: '', brand: '', result: null } );
 
 	const run = async ( work ) => {
@@ -343,6 +367,7 @@ export default function SalesView( { active } ) {
 			const next = await work();
 			if ( next?.people ) {
 				setData( next );
+				setSaved( Date.now() );
 			}
 			return next;
 		} catch ( failure ) {
@@ -429,6 +454,7 @@ export default function SalesView( { active } ) {
 		return run( () => api( `/admin/sales/territories/${ item.id }`, 'PUT', { ...item, assignments: kept } ) );
 	};
 
+	const addBrands = ( labels ) => run( () => api( '/admin/sales/catalogue', 'POST', { ...data.catalogue, brands: [ ...data.catalogue.brands, ...labels.map( ( label ) => ( { slug: '', label, keywords: '' } ) ) ] } ) );
 	const saveTerritory = async () => {
 		const next = await run( () => api( territory.id ? `/admin/sales/territories/${ territory.id }` : '/admin/sales/territories', territory.id ? 'PUT' : 'POST', territory ) );
 		if ( next ) {
@@ -493,6 +519,7 @@ export default function SalesView( { active } ) {
 				</div>
 
 				<div className="ace-sales__panel">
+					{ !! saved && <span className="ace-sales__saved" role="status">{ __( 'Saved', TD ) }</span> }
 					<div className="ace-sales__tabs">
 						{ [ [ 'leads', __( 'Leads', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'catalogue', __( 'Products and brands', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
 							<Button key={ key } variant={ tab === key ? 'primary' : 'secondary' } onClick={ () => setTab( key ) }>{ label }</Button>
@@ -566,7 +593,8 @@ export default function SalesView( { active } ) {
 									<div key={ index } className="ace-sales__assignment">
 										<SelectControl __nextHasNoMarginBottom label={ __( 'Salesperson', TD ) } value={ assignment.person_id } options={ personOptions } onChange={ ( id ) => update( { person_id: Number( id ) } ) } />
 										<GroupChecks groups={ groups } value={ assignment.product_groups || [] } onChange={ ( list ) => update( { product_groups: list } ) } />
-										{ hasBrands && <GroupChecks groups={ brands } value={ assignment.brands || [] } onChange={ ( list ) => update( { brands: list } ) } /> }
+										<h4>{ __( 'Only for these brands', TD ) }</h4>
+										<BrandChecks brands={ brands } value={ assignment.brands || [] } onChange={ ( list ) => update( { brands: list } ) } onAdd={ addBrands } shopBrands={ data.shop_brands || [] } busy={ busy } />
 										<Button variant="link" isDestructive onClick={ () => setTerritory( { ...territory, assignments: territory.assignments.filter( ( item, at ) => at !== index ) } ) }>{ __( 'Remove', TD ) }</Button>
 									</div>
 								);
@@ -627,13 +655,9 @@ export default function SalesView( { active } ) {
 							<TextControl __nextHasNoMarginBottom label={ __( 'Phone', TD ) } value={ person.phone || '' } onChange={ ( phone ) => setPerson( { ...person, phone } ) } />
 							<h4>{ __( 'Sells', TD ) }</h4>
 							<GroupChecks groups={ groups } value={ person.product_groups } onChange={ ( list ) => setPerson( { ...person, product_groups: list } ) } />
-							{ hasBrands && (
-								<>
-									<h4>{ __( 'Brands', TD ) }</h4>
-									<GroupChecks groups={ brands } value={ person.brands || [] } onChange={ ( list ) => setPerson( { ...person, brands: list } ) } />
-									<p className="ace-sales__hint">{ __( 'Leave unticked if they cover every brand.', TD ) }</p>
-								</>
-							) }
+							<h4>{ __( 'Brands', TD ) }</h4>
+							<BrandChecks brands={ brands } value={ person.brands || [] } onChange={ ( list ) => setPerson( { ...person, brands: list } ) } onAdd={ addBrands } shopBrands={ data.shop_brands || [] } busy={ busy } />
+							<p className="ace-sales__hint">{ __( 'Leave unticked if they cover every brand.', TD ) }</p>
 							<SelectControl
 								__nextHasNoMarginBottom
 								label={ __( 'Availability', TD ) }
@@ -674,7 +698,7 @@ export default function SalesView( { active } ) {
 					) }
 
 					{ tab === 'catalogue' && (
-						<CataloguePanel catalogue={ data.catalogue } shopBrands={ data.shop_brands || [] } busy={ busy } onSave={ ( form ) => run( () => api( '/admin/sales/catalogue', 'POST', form ) ) } />
+						<CataloguePanel key={ JSON.stringify( data.catalogue ) } catalogue={ data.catalogue } shopBrands={ data.shop_brands || [] } busy={ busy } onSave={ ( form ) => run( () => api( '/admin/sales/catalogue', 'POST', form ) ) } />
 					) }
 
 					{ tab === 'test' && (

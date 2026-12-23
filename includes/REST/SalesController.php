@@ -73,8 +73,14 @@ final class SalesController {
 	}
 
 	public function save_person( WP_REST_Request $request ) {
-		$id = $this->sales->save_person( (array) $request->get_json_params(), absint( $request['id'] ) );
-		return $id ? rest_ensure_response( $this->payload() ) : new WP_Error( 'ace_sales_person_invalid', __( 'A salesperson needs a name.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+		$data = (array) $request->get_json_params();
+		if ( '' === trim( (string) ( $data['name'] ?? '' ) ) ) {
+			return new WP_Error( 'ace_sales_person_invalid', __( 'A salesperson needs a name.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+		}
+		if ( ! empty( $data['email'] ) && ! is_email( (string) $data['email'] ) ) {
+			return new WP_Error( 'ace_sales_person_email', __( 'That email address does not look right.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+		}
+		return $this->sales->save_person( $data, absint( $request['id'] ) ) ? rest_ensure_response( $this->payload() ) : $this->not_saved();
 	}
 
 	public function delete_person( WP_REST_Request $request ): WP_REST_Response {
@@ -83,8 +89,11 @@ final class SalesController {
 	}
 
 	public function save_territory( WP_REST_Request $request ) {
-		$id = $this->sales->save_territory( (array) $request->get_json_params(), absint( $request['id'] ) );
-		return $id ? rest_ensure_response( $this->payload() ) : new WP_Error( 'ace_sales_territory_invalid', __( 'A territory needs a name.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+		$data = (array) $request->get_json_params();
+		if ( '' === trim( (string) ( $data['name'] ?? '' ) ) ) {
+			return new WP_Error( 'ace_sales_territory_invalid', __( 'A territory needs a name.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+		}
+		return $this->sales->save_territory( $data, absint( $request['id'] ) ) ? rest_ensure_response( $this->payload() ) : $this->not_saved();
 	}
 
 	public function delete_territory( WP_REST_Request $request ): WP_REST_Response {
@@ -92,7 +101,15 @@ final class SalesController {
 		return rest_ensure_response( $this->payload() );
 	}
 
-	public function save_catalogue( WP_REST_Request $request ): WP_REST_Response {
+	private function not_saved(): WP_Error {
+		return new WP_Error( 'ace_sales_not_saved', __( 'That could not be saved. It may have been deleted in another window; reload and try again.', 'adaptive-customer-engagement' ), array( 'status' => 409 ) );
+	}
+
+	public function save_catalogue( WP_REST_Request $request ) {
+		$named = array_filter( (array) ( $request->get_json_params()['groups'] ?? array() ), static function ( $row ): bool { return '' !== trim( (string) ( $row['label'] ?? '' ) ); } );
+		if ( ! $named ) {
+			return new WP_Error( 'ace_sales_catalogue_empty', __( 'Keep at least one product type.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+		}
 		SalesRepository::save_catalogue( (array) $request->get_json_params() );
 		return rest_ensure_response( $this->payload() );
 	}
@@ -155,7 +172,13 @@ final class SalesController {
 			$change['status']       = $data['status'];
 			$change['contacted_at'] = 'new' === $data['status'] ? null : $change['updated_at'];
 		}
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', absint( $request['id'] ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			return new WP_Error( 'ace_sales_lead_missing', __( 'That lead no longer exists.', 'adaptive-customer-engagement' ), array( 'status' => 404 ) );
+		}
 		if ( array_key_exists( 'person_id', $data ) ) {
+			if ( absint( $data['person_id'] ) && ! isset( $this->sales->people()[ absint( $data['person_id'] ) ] ) ) {
+				return new WP_Error( 'ace_sales_lead_person', __( 'That salesperson no longer exists.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+			}
 			$change['person_id']    = absint( $data['person_id'] ) ?: null;
 			$change['route_reason'] = 'reassigned';
 		}
