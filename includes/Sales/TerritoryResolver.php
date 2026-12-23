@@ -83,6 +83,43 @@ final class TerritoryResolver {
 	}
 
 	/**
+	 * The people on a territory who sell this product and brand, most specific first.
+	 *
+	 * Someone listed for the brand or product by name comes before someone who covers everything,
+	 * so a brand's own rep wins over the general one. Ties keep the order set on the territory.
+	 * An unknown product or brand ('') rules nobody out.
+	 *
+	 * @param array<string, mixed>             $territory Territory row.
+	 * @param array<int, array<string, mixed>> $people    People keyed by ID.
+	 * @param string                           $product   Product group slug, or ''.
+	 * @param string                           $brand     Brand slug, or ''.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function candidates( array $territory, array $people, string $product, string $brand ): array {
+		$ranked = array();
+		foreach ( array_values( (array) ( $territory['assignments'] ?? array() ) ) as $order => $assignment ) {
+			$person = $people[ (int) ( $assignment['person_id'] ?? 0 ) ] ?? null;
+			if ( ! $person ) {
+				continue;
+			}
+			$score = 0;
+			foreach ( array( 'product_groups' => $product, 'brands' => $brand ) as $key => $wanted ) {
+				$listed = array_filter( (array) ( $assignment[ $key ] ?? array() ) ) ?: array_filter( (array) ( $person[ $key ] ?? array() ) );
+				if ( '' === $wanted || ! $listed ) {
+					continue;
+				}
+				if ( ! in_array( $wanted, $listed, true ) ) {
+					continue 2;
+				}
+				++$score;
+			}
+			$ranked[] = array( -$score, $order, $person );
+		}
+		sort( $ranked );
+		return array_column( $ranked, 2 );
+	}
+
+	/**
 	 * Find the salesperson for a postcode and product group.
 	 *
 	 * The closest matching territory is tried first. If nobody there sells the product or is
@@ -95,9 +132,10 @@ final class TerritoryResolver {
 	 * @param array<int, array<string, mixed>> $people      People keyed by ID.
 	 * @param string                           $country     Country code.
 	 * @param string                           $today       Date as Y-m-d.
+	 * @param string                           $brand       Brand slug, or '' when unknown.
 	 * @return array{person: ?array, territory: ?array, reason: string, fallback: bool, tried: array}
 	 */
-	public static function resolve( string $postcode, string $product, array $territories, array $people, string $country = 'GB', string $today = '' ): array {
+	public static function resolve( string $postcode, string $product, array $territories, array $people, string $country = 'GB', string $today = '', string $brand = '' ): array {
 		$today   = $today ?: gmdate( 'Y-m-d' );
 		$outward = self::outward( $postcode );
 		$matches = array();
@@ -138,15 +176,7 @@ final class TerritoryResolver {
 			if ( empty( $territory['enabled'] ) ) {
 				continue;
 			}
-			foreach ( (array) ( $territory['assignments'] ?? array() ) as $assignment ) {
-				$person = $people[ (int) ( $assignment['person_id'] ?? 0 ) ] ?? null;
-				if ( ! $person ) {
-					continue;
-				}
-				$groups = array_filter( (array) ( $assignment['product_groups'] ?? array() ) ) ?: array_filter( (array) ( $person['product_groups'] ?? array() ) );
-				if ( '' !== $product && $groups && ! in_array( $product, $groups, true ) ) {
-					continue;
-				}
+			foreach ( self::candidates( $territory, $people, $product, $brand ) as $person ) {
 				if ( ! self::is_available( $person, $today ) ) {
 					$tried[] = (int) $person['id'];
 					$reason  = 'nobody_available';

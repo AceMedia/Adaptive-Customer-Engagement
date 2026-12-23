@@ -10,7 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Database;
 defined( 'ABSPATH' ) || exit;
 
 final class Schema {
-	public const SCHEMA_VERSION        = '0.1.18';
+	public const SCHEMA_VERSION        = '0.1.19';
 	public const SCHEMA_VERSION_OPTION = 'ace_schema_version';
 
 	/**
@@ -349,6 +349,7 @@ final class Schema {
 			email VARCHAR(190) NULL,
 			phone VARCHAR(50) NULL,
 			product_groups TEXT NULL,
+			brands TEXT NULL,
 			status VARCHAR(16) NOT NULL DEFAULT 'available',
 			away_until DATE NULL,
 			settings TEXT NULL,
@@ -391,6 +392,7 @@ final class Schema {
 			order_id BIGINT UNSIGNED NULL,
 			postcode VARCHAR(32) NULL,
 			product_group VARCHAR(64) NULL,
+			brand VARCHAR(64) NULL,
 			contact_name VARCHAR(190) NULL,
 			contact_email VARCHAR(190) NULL,
 			contact_phone VARCHAR(64) NULL,

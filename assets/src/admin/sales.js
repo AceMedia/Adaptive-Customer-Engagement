@@ -56,7 +56,7 @@ function owningTerritory( district, territories ) {
 	return best;
 }
 
-const emptyPerson = { id: 0, name: '', user_id: 0, email: '', phone: '', product_groups: [], status: 'available', away_until: '', settings: {} };
+const emptyPerson = { id: 0, name: '', user_id: 0, email: '', phone: '', product_groups: [], brands: [], status: 'available', away_until: '', settings: {} };
 const emptyTerritory = { id: 0, name: '', country_code: 'GB', prefixes: [], assignments: [], enabled: 1, priority: 0 };
 
 function GroupChecks( { groups, value, onChange } ) {
@@ -150,7 +150,50 @@ const REASONS = {
 	repeat_views: __( 'Repeat product views', TD ),
 };
 
-function LeadsPanel( { people, groups, defaults, onSaveDefaults, busy } ) {
+function CatalogueList( { title, help, rows, onChange } ) {
+	const update = ( index, change ) => onChange( rows.map( ( row, at ) => ( at === index ? { ...row, ...change } : row ) ) );
+	return (
+		<>
+			<h4>{ title }</h4>
+			<p className="ace-sales__hint">{ help }</p>
+			{ rows.map( ( row, index ) => (
+				<div key={ index } className="ace-sales__assignment">
+					<TextControl __nextHasNoMarginBottom label={ __( 'Name', TD ) } value={ row.label } onChange={ ( label ) => update( index, { label } ) } />
+					<TextControl __nextHasNoMarginBottom label={ __( 'Words that identify it', TD ) } help={ __( 'Separate with commas. Matched against product names, the page and the enquiry text.', TD ) } value={ Array.isArray( row.keywords ) ? row.keywords.join( ', ' ) : row.keywords } onChange={ ( keywords ) => update( index, { keywords } ) } />
+					<Button variant="link" isDestructive onClick={ () => onChange( rows.filter( ( item, at ) => at !== index ) ) }>{ __( 'Remove', TD ) }</Button>
+				</div>
+			) ) }
+			<Button variant="secondary" onClick={ () => onChange( [ ...rows, { slug: '', label: '', keywords: '' } ] ) }>{ __( 'Add', TD ) }</Button>
+		</>
+	);
+}
+
+function CataloguePanel( { catalogue, shopBrands, busy, onSave } ) {
+	const [ form, setForm ] = useState( catalogue );
+	const missing = shopBrands.filter( ( name ) => ! form.brands.some( ( row ) => row.label.toLowerCase() === name.toLowerCase() ) );
+	return (
+		<div className="ace-sales__form">
+			<CatalogueList title={ __( 'Product types', TD ) } help={ __( 'What a salesperson can be responsible for, such as bins or machinery.', TD ) } rows={ form.groups } onChange={ ( groups ) => setForm( { ...form, groups } ) } />
+			<CatalogueList title={ __( 'Brands', TD ) } help={ __( 'Add brands when different people look after different brands. Leave empty if they do not.', TD ) } rows={ form.brands } onChange={ ( brands ) => setForm( { ...form, brands } ) } />
+			{ !! missing.length && (
+				<Button variant="tertiary" onClick={ () => setForm( { ...form, brands: [ ...form.brands, ...missing.map( ( label ) => ( { slug: '', label, keywords: '' } ) ) ] } ) }>
+					{ sprintf( /* translators: %d: number of brands */ __( 'Add the %d brands from the shop', TD ), missing.length ) }
+				</Button>
+			) }
+			<SelectControl
+				__nextHasNoMarginBottom
+				label={ __( 'Brand to assume on this site', TD ) }
+				help={ __( 'Used when a lead does not say which brand it is about. Set it on a site that sells one brand.', TD ) }
+				value={ form.default_brand || '' }
+				options={ [ { value: '', label: __( 'None', TD ) }, ...form.brands.filter( ( row ) => row.slug ).map( ( row ) => ( { value: row.slug, label: row.label } ) ) ] }
+				onChange={ ( value ) => setForm( { ...form, default_brand: value } ) }
+			/>
+			<Button variant="primary" isBusy={ busy } disabled={ busy } onClick={ () => onSave( form ).then( ( next ) => next?.catalogue && setForm( next.catalogue ) ) }>{ __( 'Save product types and brands', TD ) }</Button>
+		</div>
+	);
+}
+
+function LeadsPanel( { people, groups, brands, defaults, onSaveDefaults, busy } ) {
 	const [ state, setState ] = useState( null );
 	const [ filter, setFilter ] = useState( 'new' );
 	const [ form, setForm ] = useState( defaults );
@@ -178,7 +221,7 @@ function LeadsPanel( { people, groups, defaults, onSaveDefaults, busy } ) {
 						{ lead.contact_company || lead.contact_name || lead.postcode || __( 'Unknown', TD ) }
 					</strong>
 					<span>{ [ lead.contact_name, lead.contact_email, lead.contact_phone ].filter( Boolean ).join( ' · ' ) }</span>
-					<span>{ [ lead.postcode, groups[ lead.product_group ], lead.item_count > 0 && sprintf( /* translators: %d: items */ __( '%d items', TD ), lead.item_count ), Number( lead.order_total ) > 0 && Number( lead.order_total ).toLocaleString( undefined, { style: 'currency', currency: 'GBP' } ) ].filter( Boolean ).join( ' · ' ) }</span>
+					<span>{ [ lead.postcode, groups[ lead.product_group ], brands[ lead.brand ], lead.item_count > 0 && sprintf( /* translators: %d: items */ __( '%d items', TD ), lead.item_count ), Number( lead.order_total ) > 0 && Number( lead.order_total ).toLocaleString( undefined, { style: 'currency', currency: 'GBP' } ) ].filter( Boolean ).join( ' · ' ) }</span>
 					{ lead.summary && <span>{ lead.summary }</span> }
 					<span>{ lead.reasons.map( ( reason ) => REASONS[ reason ] || reason ).join( ', ' ) }{ Number( lead.website_introduction ) ? ` · ${ __( 'Website introduction', TD ) }` : '' }{ Number( lead.existing_client ) ? ` · ${ __( 'Existing customer', TD ) }` : '' }</span>
 					<SelectControl
@@ -224,7 +267,7 @@ export default function SalesView( { active } ) {
 	const [ territory, setTerritory ] = useState( null );
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
-	const [ test, setTest ] = useState( { postcode: '', product: '', result: null } );
+	const [ test, setTest ] = useState( { postcode: '', product: '', brand: '', result: null } );
 
 	const run = async ( work ) => {
 		setBusy( true );
@@ -250,6 +293,8 @@ export default function SalesView( { active } ) {
 	}, [ active ] );
 
 	const groups = data?.product_groups || {};
+	const brands = data?.brands || {};
+	const hasBrands = Object.keys( brands ).length > 0;
 	const people = data?.people || [];
 	const territories = useMemo( () => {
 		const saved = data?.territories || [];
@@ -306,7 +351,7 @@ export default function SalesView( { active } ) {
 		}
 	};
 	const runTest = async () => {
-		const result = await run( () => api( `/admin/sales/resolve?postcode=${ encodeURIComponent( test.postcode ) }&product=${ encodeURIComponent( test.product ) }` ) );
+		const result = await run( () => api( `/admin/sales/resolve?postcode=${ encodeURIComponent( test.postcode ) }&product=${ encodeURIComponent( test.product ) }&brand=${ encodeURIComponent( test.brand ) }` ) );
 		setTest( { ...test, result } );
 	};
 
@@ -347,7 +392,7 @@ export default function SalesView( { active } ) {
 
 				<div className="ace-sales__panel">
 					<div className="ace-sales__tabs">
-						{ [ [ 'leads', __( 'Leads', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
+						{ [ [ 'leads', __( 'Leads', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'catalogue', __( 'Products and brands', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
 							<Button key={ key } variant={ tab === key ? 'primary' : 'secondary' } onClick={ () => setTab( key ) }>{ label }</Button>
 						) ) }
 					</div>
@@ -398,12 +443,13 @@ export default function SalesView( { active } ) {
 									<div key={ index } className="ace-sales__assignment">
 										<SelectControl __nextHasNoMarginBottom label={ __( 'Salesperson', TD ) } value={ assignment.person_id } options={ personOptions } onChange={ ( id ) => update( { person_id: Number( id ) } ) } />
 										<GroupChecks groups={ groups } value={ assignment.product_groups || [] } onChange={ ( list ) => update( { product_groups: list } ) } />
+										{ hasBrands && <GroupChecks groups={ brands } value={ assignment.brands || [] } onChange={ ( list ) => update( { brands: list } ) } /> }
 										<Button variant="link" isDestructive onClick={ () => setTerritory( { ...territory, assignments: territory.assignments.filter( ( item, at ) => at !== index ) } ) }>{ __( 'Remove', TD ) }</Button>
 									</div>
 								);
 							} ) }
-							<p className="ace-sales__hint">{ __( 'Leave the products unticked to use everything that person sells. The first available match wins, so order matters.', TD ) }</p>
-							<Button variant="secondary" onClick={ () => setTerritory( { ...territory, assignments: [ ...territory.assignments, { person_id: 0, product_groups: [] } ] } ) }>{ __( 'Add a salesperson', TD ) }</Button>
+							<p className="ace-sales__hint">{ __( 'Leave the boxes unticked to use what is set on the person. Someone listed for the exact product or brand is chosen before someone who covers everything.', TD ) }</p>
+							<Button variant="secondary" onClick={ () => setTerritory( { ...territory, assignments: [ ...territory.assignments, { person_id: 0, product_groups: [], brands: [] } ] } ) }>{ __( 'Add a salesperson', TD ) }</Button>
 							<div className="ace-sales__actions">
 								<Button variant="primary" isBusy={ busy } disabled={ busy || ! territory.name } onClick={ saveTerritory }>{ __( 'Save territory', TD ) }</Button>
 								<Button variant="tertiary" onClick={ () => setTerritory( null ) }>{ __( 'Cancel', TD ) }</Button>
@@ -428,6 +474,7 @@ export default function SalesView( { active } ) {
 											<strong>{ item.name }</strong>
 											<span>
 												{ item.product_groups.map( ( slug ) => groups[ slug ] || slug ).join( ', ' ) || __( 'All products', TD ) }
+												{ !! ( item.brands || [] ).length && ` · ${ item.brands.map( ( slug ) => brands[ slug ] || slug ).join( ', ' ) }` }
 												{ item.status !== 'available' && ` · ${ item.status === 'away' ? __( 'away', TD ) : __( 'leads off', TD ) }` }
 											</span>
 										</button>
@@ -457,6 +504,13 @@ export default function SalesView( { active } ) {
 							<TextControl __nextHasNoMarginBottom label={ __( 'Phone', TD ) } value={ person.phone || '' } onChange={ ( phone ) => setPerson( { ...person, phone } ) } />
 							<h4>{ __( 'Sells', TD ) }</h4>
 							<GroupChecks groups={ groups } value={ person.product_groups } onChange={ ( list ) => setPerson( { ...person, product_groups: list } ) } />
+							{ hasBrands && (
+								<>
+									<h4>{ __( 'Brands', TD ) }</h4>
+									<GroupChecks groups={ brands } value={ person.brands || [] } onChange={ ( list ) => setPerson( { ...person, brands: list } ) } />
+									<p className="ace-sales__hint">{ __( 'Leave unticked if they cover every brand.', TD ) }</p>
+								</>
+							) }
 							<SelectControl
 								__nextHasNoMarginBottom
 								label={ __( 'Availability', TD ) }
@@ -493,13 +547,18 @@ export default function SalesView( { active } ) {
 					) }
 
 					{ tab === 'leads' && (
-						<LeadsPanel people={ people } groups={ groups } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
+						<LeadsPanel people={ people } groups={ groups } brands={ brands } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
+					) }
+
+					{ tab === 'catalogue' && (
+						<CataloguePanel catalogue={ data.catalogue } shopBrands={ data.shop_brands || [] } busy={ busy } onSave={ ( form ) => run( () => api( '/admin/sales/catalogue', 'POST', form ) ) } />
 					) }
 
 					{ tab === 'test' && (
 						<div className="ace-sales__form">
 							<TextControl __nextHasNoMarginBottom label={ __( 'Postcode', TD ) } value={ test.postcode } onChange={ ( postcode ) => setTest( { ...test, postcode } ) } />
 							<SelectControl __nextHasNoMarginBottom label={ __( 'Product', TD ) } value={ test.product } options={ [ { value: '', label: __( 'Any', TD ) }, ...Object.entries( groups ).map( ( [ value, label ] ) => ( { value, label } ) ) ] } onChange={ ( product ) => setTest( { ...test, product } ) } />
+							{ hasBrands && <SelectControl __nextHasNoMarginBottom label={ __( 'Brand', TD ) } value={ test.brand } options={ [ { value: '', label: __( 'Not known', TD ) }, ...Object.entries( brands ).map( ( [ value, label ] ) => ( { value, label } ) ) ] } onChange={ ( brand ) => setTest( { ...test, brand } ) } /> }
 							<Button variant="primary" disabled={ busy || ! test.postcode } onClick={ runTest }>{ __( 'Who gets this lead?', TD ) }</Button>
 							{ test.result && (
 								<Notice status={ test.result.person ? 'success' : 'warning' } isDismissible={ false }>

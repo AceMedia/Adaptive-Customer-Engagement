@@ -57,13 +57,38 @@ final class LeadRouter {
 
 	/** Words that tell the product groups apart. Sites adjust these with the filter. */
 	public static function group_keywords(): array {
-		return (array) apply_filters(
-			'ace_sales_product_group_keywords',
-			array(
-				'bins'      => array( 'bin', 'container', 'lid', 'dumpster', 'litre' ),
-				'machinery' => array( 'compactor', 'baler', 'machinery', 'machine', 'crusher', 'press' ),
-			)
-		);
+		return (array) apply_filters( 'ace_sales_product_group_keywords', wp_list_pluck( SalesRepository::catalogue()['groups'], 'keywords', 'slug' ) );
+	}
+
+	/**
+	 * Work out which brand a lead is about: the shop brand on the products, then brand names or
+	 * their keywords in the text, then the brand this site is set to assume.
+	 *
+	 * @param string          $text        Product names, page address, message.
+	 * @param array<int, int> $product_ids Products in the basket or order.
+	 * @return string Brand slug, or '' when unknown.
+	 */
+	public static function brand_for( string $text, array $product_ids = array() ): string {
+		$catalogue = SalesRepository::catalogue();
+		if ( ! $catalogue['brands'] ) {
+			return '';
+		}
+		$words = array();
+		foreach ( $catalogue['brands'] as $brand ) {
+			$words[ $brand['slug'] ] = array_merge( array( $brand['label'], str_replace( '-', ' ', $brand['slug'] ) ), $brand['keywords'] );
+		}
+		$named = array();
+		foreach ( $product_ids as $product_id ) {
+			foreach ( array( 'product_brand', 'pa_brand' ) as $taxonomy ) {
+				$terms = taxonomy_exists( $taxonomy ) ? get_the_terms( (int) $product_id, $taxonomy ) : array();
+				foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+					$named[] = $term->name;
+				}
+			}
+		}
+		$brand = $named ? LeadClassifier::group_for_text( implode( ' ', $named ), $words ) : '';
+		$brand = $brand ?: LeadClassifier::group_for_text( $text, $words );
+		return (string) apply_filters( 'ace_sales_brand_for_lead', $brand ?: $catalogue['default_brand'], $text, $product_ids );
 	}
 
 	public function schedule_digest(): void {
@@ -108,6 +133,7 @@ final class LeadRouter {
 				'source_ref'           => '' !== $ref ? $ref : md5( $contact['email'] . $contact['phone'] . gmdate( 'Y-m-d H' ) ),
 				'postcode'             => $contact['postcode'],
 				'product_group'        => LeadClassifier::group_for_text( $title . ' ' . $page . ' ' . $contact['text'], self::group_keywords() ),
+				'brand'                => self::brand_for( $title . ' ' . $page . ' ' . $contact['text'] ),
 				'contact_name'         => $contact['name'],
 				'contact_email'        => $contact['email'],
 				'contact_phone'        => $contact['phone'],
@@ -135,8 +161,10 @@ final class LeadRouter {
 			return;
 		}
 		$names = array();
+		$ids   = array();
 		foreach ( $order->get_items() as $item ) {
 			$names[] = $item->get_name();
+			$ids[]   = (int) $item->get_product_id();
 			$terms   = get_the_terms( $item->get_product_id(), 'product_cat' );
 			foreach ( is_array( $terms ) ? $terms : array() as $term ) {
 				$names[] = $term->name;
@@ -145,7 +173,8 @@ final class LeadRouter {
 		$postcode = (string) ( $order->get_shipping_postcode() ?: $order->get_billing_postcode() );
 		$country  = (string) ( $order->get_shipping_country() ?: $order->get_billing_country() ?: 'GB' );
 		$group    = LeadClassifier::group_for_text( implode( ' ', $names ), self::group_keywords() );
-		$route    = $this->sales->resolve( $postcode, $group, $country );
+		$brand    = self::brand_for( implode( ' ', $names ), $ids );
+		$route    = $this->sales->resolve( $postcode, $group, $country, $brand );
 		$company  = $this->company_for_email( (string) $order->get_billing_email(), (string) $order->get_billing_company() );
 		$email    = (string) $order->get_billing_email();
 		$previous = $email ? wc_get_orders( array( 'billing_email' => $email, 'limit' => 2, 'return' => 'ids', 'exclude' => array( $order->get_id() ) ) ) : array();
@@ -170,6 +199,7 @@ final class LeadRouter {
 				'postcode'        => $postcode,
 				'country'         => $country,
 				'product_group'   => $group,
+				'brand'           => $brand,
 				'contact_name'    => trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
 				'contact_email'   => $email,
 				'contact_phone'   => (string) $order->get_billing_phone(),
@@ -197,7 +227,7 @@ final class LeadRouter {
 		if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE source = %s AND source_ref = %s", $lead['source'], $lead['source_ref'] ) ) ) {
 			return 0;
 		}
-		$route = $route ?: $this->sales->resolve( (string) ( $lead['postcode'] ?? '' ), (string) ( $lead['product_group'] ?? '' ), (string) ( $lead['country'] ?? 'GB' ) );
+		$route = $route ?: $this->sales->resolve( (string) ( $lead['postcode'] ?? '' ), (string) ( $lead['product_group'] ?? '' ), (string) ( $lead['country'] ?? 'GB' ), (string) ( $lead['brand'] ?? '' ) );
 		$now   = current_time( 'mysql', true );
 		$row   = array(
 			'kind'                 => 'warm' === ( $lead['kind'] ?? '' ) ? 'warm' : 'hot',
@@ -212,6 +242,7 @@ final class LeadRouter {
 			'order_id'             => absint( $lead['order_id'] ?? 0 ) ?: null,
 			'postcode'             => sanitize_text_field( (string) ( $lead['postcode'] ?? '' ) ),
 			'product_group'        => sanitize_title( (string) ( $lead['product_group'] ?? '' ) ),
+			'brand'                => sanitize_title( (string) ( $lead['brand'] ?? '' ) ),
 			'contact_name'         => sanitize_text_field( (string) ( $lead['contact_name'] ?? '' ) ),
 			'contact_email'        => sanitize_email( (string) ( $lead['contact_email'] ?? '' ) ),
 			'contact_phone'        => sanitize_text_field( (string) ( $lead['contact_phone'] ?? '' ) ),
@@ -321,6 +352,7 @@ final class LeadRouter {
 					'session_id'      => (int) $row['session_id'],
 					'postcode'        => (string) $row['postcode'],
 					'product_group'   => LeadClassifier::group_for_text( (string) $row['pages'], self::group_keywords() ),
+					'brand'           => self::brand_for( (string) $row['pages'] ),
 					'contact_company' => (string) $row['name'],
 					'summary'         => sprintf( 'Viewed %d product pages: %s', $row['product_views'], wp_html_excerpt( (string) $row['pages'], 300, '…' ) ),
 					'reasons'         => array( 'repeat_views' ),
@@ -368,7 +400,7 @@ final class LeadRouter {
 			array(
 				trim( ( $row['contact_company'] ?? '' ) . ( ! empty( $row['contact_name'] ) ? ' (' . $row['contact_name'] . ')' : '' ) ),
 				trim( ( $row['contact_email'] ?? '' ) . '  ' . ( $row['contact_phone'] ?? '' ) ),
-				trim( ( ! empty( $row['postcode'] ) ? 'Postcode ' . $row['postcode'] : '' ) . ( ! empty( $row['product_group'] ) ? '  Product: ' . $row['product_group'] : '' ) ),
+				trim( ( ! empty( $row['postcode'] ) ? 'Postcode ' . $row['postcode'] : '' ) . ( ! empty( $row['product_group'] ) ? '  Product: ' . $row['product_group'] : '' ) . ( ! empty( $row['brand'] ) ? '  Brand: ' . $row['brand'] : '' ) ),
 				(string) ( $row['summary'] ?? '' ),
 				$reasons ? 'Why: ' . implode( ', ', $reasons ) : '',
 				! empty( $row['website_introduction'] ) ? 'Website introduction.' : ( 'order' === ( $row['source'] ?? '' ) ? 'They ordered online without help. Worth a courtesy call before it goes out.' : '' ),

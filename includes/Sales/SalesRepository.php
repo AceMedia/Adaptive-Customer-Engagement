@@ -12,7 +12,8 @@ use ACE\AdaptiveCustomerEngagement\Database\Schema;
 defined( 'ABSPATH' ) || exit;
 
 final class SalesRepository {
-	public const GROUPS_OPTION = 'ace_sales_product_groups';
+	public const GROUPS_OPTION    = 'ace_sales_product_groups';
+	public const CATALOGUE_OPTION = 'ace_sales_catalogue';
 
 	/**
 	 * Product groups a salesperson can cover, as slug => label.
@@ -20,35 +21,85 @@ final class SalesRepository {
 	 * @return array<string, string>
 	 */
 	public static function product_groups(): array {
-		$groups = get_option( self::GROUPS_OPTION );
-		if ( ! is_array( $groups ) || ! $groups ) {
-			$groups = array(
-				'bins'      => __( 'Bins', 'adaptive-customer-engagement' ),
-				'machinery' => __( 'Machinery', 'adaptive-customer-engagement' ),
-			);
-		}
-		return (array) apply_filters( 'ace_sales_product_groups', $groups );
+		return (array) apply_filters( 'ace_sales_product_groups', wp_list_pluck( self::catalogue()['groups'], 'label', 'slug' ) );
 	}
 
 	/**
-	 * Save the product groups from a list of labels.
+	 * Brands a salesperson can cover, as slug => label.
 	 *
-	 * @param array<int, string> $labels Labels.
 	 * @return array<string, string>
 	 */
-	public static function save_product_groups( array $labels ): array {
-		$groups = array();
-		foreach ( $labels as $label ) {
-			$label = sanitize_text_field( (string) $label );
-			$slug  = sanitize_title( $label );
-			if ( '' !== $slug ) {
-				$groups[ $slug ] = $label;
+	public static function brands(): array {
+		return (array) apply_filters( 'ace_sales_brands', wp_list_pluck( self::catalogue()['brands'], 'label', 'slug' ) );
+	}
+
+	/**
+	 * The product types and brands this site routes by, each with the words that identify it in
+	 * an enquiry or a product name, plus the brand to assume when nothing else says.
+	 *
+	 * @return array{groups: array<int, array{slug: string, label: string, keywords: array<int, string>}>, brands: array<int, array{slug: string, label: string, keywords: array<int, string>}>, default_brand: string}
+	 */
+	public static function catalogue(): array {
+		$saved = get_option( self::CATALOGUE_OPTION );
+		if ( is_array( $saved ) && ! empty( $saved['groups'] ) ) {
+			return array(
+				'groups'        => array_values( (array) $saved['groups'] ),
+				'brands'        => array_values( (array) ( $saved['brands'] ?? array() ) ),
+				'default_brand' => (string) ( $saved['default_brand'] ?? '' ),
+			);
+		}
+		return array(
+			'groups'        => array(
+				array( 'slug' => 'bins', 'label' => __( 'Bins', 'adaptive-customer-engagement' ), 'keywords' => array( 'bin', 'container', 'lid', 'dumpster', 'litre' ) ),
+				array( 'slug' => 'machinery', 'label' => __( 'Machinery', 'adaptive-customer-engagement' ), 'keywords' => array( 'compactor', 'baler', 'machinery', 'machine', 'crusher', 'press' ) ),
+			),
+			'brands'        => array(),
+			'default_brand' => '',
+		);
+	}
+
+	/**
+	 * Save the product types and brands. A row keeps its slug when its label is edited, so
+	 * people and territories that point at it are not orphaned.
+	 *
+	 * @param array<string, mixed> $data groups, brands, default_brand.
+	 * @return array<string, mixed>
+	 */
+	public static function save_catalogue( array $data ): array {
+		$clean = static function ( $rows ): array {
+			$out = array();
+			foreach ( (array) $rows as $row ) {
+				$label = sanitize_text_field( (string) ( $row['label'] ?? '' ) );
+				$slug  = sanitize_title( (string) ( $row['slug'] ?? '' ) ) ?: sanitize_title( $label );
+				if ( '' === $label || '' === $slug || isset( $out[ $slug ] ) ) {
+					continue;
+				}
+				$words = $row['keywords'] ?? array();
+				$words = is_string( $words ) ? explode( ',', $words ) : (array) $words;
+				$out[ $slug ] = array(
+					'slug'     => $slug,
+					'label'    => $label,
+					'keywords' => array_values( array_unique( array_filter( array_map( static function ( $word ) { return strtolower( sanitize_text_field( (string) $word ) ); }, $words ) ) ) ),
+				);
 			}
+			return array_values( $out );
+		};
+		$groups = $clean( $data['groups'] ?? array() );
+		if ( ! $groups ) {
+			return self::catalogue();
 		}
-		if ( $groups ) {
-			update_option( self::GROUPS_OPTION, $groups, false );
-		}
-		return self::product_groups();
+		$brands  = $clean( $data['brands'] ?? array() );
+		$default = sanitize_title( (string) ( $data['default_brand'] ?? '' ) );
+		update_option(
+			self::CATALOGUE_OPTION,
+			array(
+				'groups'        => $groups,
+				'brands'        => $brands,
+				'default_brand' => in_array( $default, wp_list_pluck( $brands, 'slug' ), true ) ? $default : '',
+			),
+			false
+		);
+		return self::catalogue();
 	}
 
 	/**
@@ -99,6 +150,7 @@ final class SalesRepository {
 			'email'          => sanitize_email( (string) ( $data['email'] ?? '' ) ) ?: null,
 			'phone'          => sanitize_text_field( (string) ( $data['phone'] ?? '' ) ) ?: null,
 			'product_groups' => wp_json_encode( $groups ),
+			'brands'         => wp_json_encode( array_values( array_intersect( array_map( 'sanitize_title', (array) ( $data['brands'] ?? array() ) ), array_keys( self::brands() ) ) ) ),
 			'status'         => $status,
 			'away_until'     => preg_match( '/^\d{4}-\d{2}-\d{2}$/', $until ) ? $until : null,
 			'settings'       => wp_json_encode( self::clean_settings( (array) ( $data['settings'] ?? array() ) ) ),
@@ -125,6 +177,7 @@ final class SalesRepository {
 		}
 		$prefixes    = array_values( array_unique( array_filter( array_map( array( TerritoryResolver::class, 'normalise_prefix' ), array_map( 'strval', (array) $prefixes ) ) ) ) );
 		$group_slugs = array_keys( self::product_groups() );
+		$brand_slugs = array_keys( self::brands() );
 		$assignments = array();
 		foreach ( (array) ( $data['assignments'] ?? array() ) as $assignment ) {
 			$person_id = absint( $assignment['person_id'] ?? 0 );
@@ -132,6 +185,7 @@ final class SalesRepository {
 				$assignments[] = array(
 					'person_id'      => $person_id,
 					'product_groups' => array_values( array_intersect( array_map( 'sanitize_title', (array) ( $assignment['product_groups'] ?? array() ) ), $group_slugs ) ),
+					'brands'         => array_values( array_intersect( array_map( 'sanitize_title', (array) ( $assignment['brands'] ?? array() ) ), $brand_slugs ) ),
 				);
 			}
 		}
@@ -239,10 +293,11 @@ final class SalesRepository {
 	 * @param string $postcode Postcode.
 	 * @param string $product  Product group slug.
 	 * @param string $country  Country code.
+	 * @param string $brand    Brand slug.
 	 * @return array<string, mixed>
 	 */
-	public function resolve( string $postcode, string $product = '', string $country = 'GB' ): array {
-		return TerritoryResolver::resolve( $postcode, $product, $this->territories(), $this->people(), $country, current_time( 'Y-m-d' ) );
+	public function resolve( string $postcode, string $product = '', string $country = 'GB', string $brand = '' ): array {
+		return TerritoryResolver::resolve( $postcode, $product, $this->territories(), $this->people(), $country, current_time( 'Y-m-d' ), $brand );
 	}
 
 	/**
@@ -273,6 +328,7 @@ final class SalesRepository {
 		$row['id']             = (int) $row['id'];
 		$row['user_id']        = (int) $row['user_id'];
 		$row['product_groups'] = self::decode( $row['product_groups'] );
+		$row['brands']         = self::decode( $row['brands'] ?? '' );
 		$row['settings']       = self::decode( $row['settings'] );
 		return $row;
 	}

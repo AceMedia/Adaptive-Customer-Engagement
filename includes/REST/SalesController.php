@@ -43,7 +43,7 @@ final class SalesController {
 			array( '/admin/sales/territories', 'POST', 'save_territory' ),
 			array( '/admin/sales/territories/(?P<id>\d+)', 'PUT', 'save_territory' ),
 			array( '/admin/sales/territories/(?P<id>\d+)', 'DELETE', 'delete_territory' ),
-			array( '/admin/sales/groups', 'POST', 'save_groups' ),
+			array( '/admin/sales/catalogue', 'POST', 'save_catalogue' ),
 			array( '/admin/sales/seed-zones', 'POST', 'seed_zones' ),
 			array( '/admin/sales/resolve', 'GET', 'resolve' ),
 			array( '/admin/sales/outlines', 'POST', 'fetch_outlines' ),
@@ -92,8 +92,8 @@ final class SalesController {
 		return rest_ensure_response( $this->payload() );
 	}
 
-	public function save_groups( WP_REST_Request $request ): WP_REST_Response {
-		SalesRepository::save_product_groups( (array) ( $request->get_json_params()['labels'] ?? array() ) );
+	public function save_catalogue( WP_REST_Request $request ): WP_REST_Response {
+		SalesRepository::save_catalogue( (array) $request->get_json_params() );
 		return rest_ensure_response( $this->payload() );
 	}
 
@@ -106,7 +106,8 @@ final class SalesController {
 		$result = $this->sales->resolve(
 			sanitize_text_field( (string) $request['postcode'] ),
 			sanitize_title( (string) $request['product'] ),
-			strtoupper( sanitize_key( (string) ( $request['country'] ?: 'GB' ) ) )
+			strtoupper( sanitize_key( (string) ( $request['country'] ?: 'GB' ) ) ),
+			sanitize_title( (string) $request['brand'] )
 		);
 		return rest_ensure_response(
 			array(
@@ -248,6 +249,19 @@ final class SalesController {
 		return file_exists( $path ) ? trailingslashit( wp_upload_dir()['baseurl'] ) . 'ace-engagement/geo/uk-postcode-districts.geojson?v=' . filemtime( $path ) : '';
 	}
 
+	/** Brand names already on the shop's products, offered as a starting list. */
+	private function shop_brands(): array {
+		foreach ( array( 'product_brand', 'pa_brand' ) as $taxonomy ) {
+			if ( taxonomy_exists( $taxonomy ) ) {
+				$names = get_terms( array( 'taxonomy' => $taxonomy, 'hide_empty' => false, 'fields' => 'names', 'number' => 100 ) );
+				if ( is_array( $names ) && $names ) {
+					return array_values( $names );
+				}
+			}
+		}
+		return array();
+	}
+
 	private function payload(): array {
 		$users = array();
 		foreach ( get_users( array( 'fields' => array( 'ID', 'display_name', 'user_email' ), 'number' => 200, 'orderby' => 'display_name', 'capability__in' => array( 'edit_posts', 'manage_woocommerce', Capabilities::VIEW ) ) ) as $user ) {
@@ -257,6 +271,9 @@ final class SalesController {
 			'people'         => array_values( $this->sales->people() ),
 			'territories'    => $this->sales->territories(),
 			'product_groups' => SalesRepository::product_groups(),
+			'brands'         => SalesRepository::brands(),
+			'catalogue'      => SalesRepository::catalogue(),
+			'shop_brands'    => $this->shop_brands(),
 			'users'          => $users,
 			'has_zones'      => class_exists( '\WC_Shipping_Zones' ),
 			'outlines'       => $this->outline_url(),

@@ -58,6 +58,21 @@ $r = R::resolve( 'S6 2AB', 'bins', $territories, $people, 'US', '2027-01-04' );
 check( 'other country', $r['reason'], 'no_territory' );
 
 
+// Brands: a brand's own rep beats the general one, and an unknown brand rules nobody out.
+$bp = array(
+	1 => array( 'id' => 1, 'name' => 'General machinery', 'product_groups' => array( 'machinery' ), 'brands' => array(), 'status' => 'available' ),
+	2 => array( 'id' => 2, 'name' => 'Capital rep', 'product_groups' => array( 'machinery' ), 'brands' => array( 'capital' ), 'status' => 'available' ),
+	3 => array( 'id' => 3, 'name' => 'Taylor bins rep', 'product_groups' => array( 'bins' ), 'brands' => array( 'taylor' ), 'status' => 'available' ),
+);
+$bt = array( array( 'id' => 20, 'country_code' => 'GB', 'enabled' => 1, 'priority' => 0, 'prefixes' => array( 'S*' ), 'assignments' => array( array( 'person_id' => 1 ), array( 'person_id' => 2 ), array( 'person_id' => 3 ) ) ) );
+check( 'brand rep wins over general', R::resolve( 'S6 2AB', 'machinery', $bt, $bp, 'GB', '2027-01-04', 'capital' )['person']['id'] ?? null, 2 );
+check( 'other brand goes to general', R::resolve( 'S6 2AB', 'machinery', $bt, $bp, 'GB', '2027-01-04', 'duraflex' )['person']['id'] ?? null, 1 );
+check( 'unknown brand keeps list order', R::resolve( 'S6 2AB', 'machinery', $bt, $bp, 'GB', '2027-01-04', '' )['person']['id'] ?? null, 1 );
+check( 'brand rep does not take another brand', R::resolve( 'S6 2AB', 'bins', $bt, $bp, 'GB', '2027-01-04', 'duraflex' )['reason'], 'nobody_for_product' );
+check( 'brand and product both match', R::resolve( 'S6 2AB', 'bins', $bt, $bp, 'GB', '2027-01-04', 'taylor' )['person']['id'] ?? null, 3 );
+$bt[0]['assignments'][0]['brands'] = array( 'duraflex' );
+check( 'territory can narrow a person to a brand', R::resolve( 'S6 2AB', 'machinery', $bt, $bp, 'GB', '2027-01-04', 'capital' )['person']['id'] ?? null, 2 );
+
 require dirname( __DIR__ ) . '/includes/Sales/LeadClassifier.php';
 use ACE\AdaptiveCustomerEngagement\Sales\LeadClassifier as L;
 
