@@ -1,0 +1,304 @@
+<?php
+/**
+ * The salesperson's own screen: their leads, and what else is happening in the areas they cover.
+ *
+ * A salesperson is any user linked to a salesperson record on this site. They get this one
+ * screen and nothing else from the plugin; managers keep the full Sales Territories screen.
+ * Everything is worked out on the server from the linked record, so a salesperson cannot ask
+ * for somebody else's leads.
+ *
+ * @package AdaptiveCustomerEngagement
+ */
+
+namespace ACE\AdaptiveCustomerEngagement\Sales;
+
+use ACE\AdaptiveCustomerEngagement\Database\Schema;
+
+defined( 'ABSPATH' ) || exit;
+
+final class RepWorkspace {
+	public const ROLE = 'ace_salesperson';
+	public const SLUG = 'ace-my-leads';
+
+	private SalesRepository $sales;
+
+	public function __construct( ?SalesRepository $sales = null ) {
+		$this->sales = $sales ?? new SalesRepository();
+	}
+
+	public function register(): void {
+		add_action( 'admin_init', array( self::class, 'add_role' ) );
+		add_action( 'admin_menu', array( $this, 'menu' ) );
+		add_action( 'admin_post_ace_rep_lead', array( $this, 'handle_lead' ) );
+		add_action( 'admin_post_ace_rep_status', array( $this, 'handle_status' ) );
+	}
+
+	/**
+	 * A role for salespeople who need nothing else in the dashboard. `view_admin_dashboard` is
+	 * what lets WooCommerce allow a non-staff user into wp-admin.
+	 */
+	public static function add_role(): void {
+		if ( ! get_role( self::ROLE ) ) {
+			add_role( self::ROLE, __( 'Salesperson', 'adaptive-customer-engagement' ), array( 'read' => true, 'view_admin_dashboard' => true ) );
+		}
+	}
+
+	/**
+	 * The salesperson record linked to a user on this site.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public function person_for_user( int $user_id ): ?array {
+		foreach ( $user_id ? $this->sales->people() : array() as $person ) {
+			if ( (int) ( $person['user_id'] ?? 0 ) === $user_id ) {
+				return $person;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The territories a person is on, each with the product types they cover there
+	 * (an empty list means every product).
+	 *
+	 * @param array<string, mixed> $person Person.
+	 * @return array<int, array{territory: array<string, mixed>, groups: array<int, string>}>
+	 */
+	public function coverage( array $person ): array {
+		$mine = array();
+		foreach ( $this->sales->territories() as $territory ) {
+			foreach ( (array) $territory['assignments'] as $assignment ) {
+				if ( (int) ( $assignment['person_id'] ?? 0 ) !== (int) $person['id'] ) {
+					continue;
+				}
+				$groups = array_filter( (array) ( $assignment['product_groups'] ?? array() ) ) ?: array_filter( (array) ( $person['product_groups'] ?? array() ) );
+				$id     = (int) $territory['id'];
+				$mine[ $id ] = array(
+					'territory' => $territory,
+					'groups'    => isset( $mine[ $id ] ) && ( ! $mine[ $id ]['groups'] || ! $groups ) ? array() : array_values( array_unique( array_merge( $mine[ $id ]['groups'] ?? array(), $groups ) ) ),
+				);
+			}
+		}
+		return $mine;
+	}
+
+	public function menu(): void {
+		if ( ! $this->person_for_user( get_current_user_id() ) ) {
+			return;
+		}
+		add_menu_page( __( 'My leads', 'adaptive-customer-engagement' ), __( 'My leads', 'adaptive-customer-engagement' ), 'read', self::SLUG, array( $this, 'render' ), 'dashicons-businessperson', 3 );
+	}
+
+	/**
+	 * Leads in the person's areas that belong to someone else or to nobody, limited to the
+	 * product types the person covers there.
+	 *
+	 * @param array<string, mixed> $person   Person.
+	 * @param array<int, mixed>    $coverage From coverage().
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function area_leads( array $person, array $coverage ): array {
+		global $wpdb;
+		if ( ! $coverage ) {
+			return array();
+		}
+		$ids  = implode( ',', array_map( 'absint', array_keys( $coverage ) ) );
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id, kind, source, status, person_id, territory_id, postcode, product_group, brand, contact_company, item_count, order_total, created_at FROM ' . Schema::table_name( 'sales_leads' ) . " WHERE territory_id IN ($ids) AND ( person_id IS NULL OR person_id <> %d ) AND created_at >= %s ORDER BY created_at DESC LIMIT 100", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				(int) $person['id'],
+				gmdate( 'Y-m-d H:i:s', time() - 90 * DAY_IN_SECONDS )
+			),
+			ARRAY_A
+		) ?: array();
+		return array_values(
+			array_filter(
+				$rows,
+				static function ( array $row ) use ( $coverage ): bool {
+					$groups = $coverage[ (int) $row['territory_id'] ]['groups'];
+					return ! $groups || '' === (string) $row['product_group'] || in_array( $row['product_group'], $groups, true );
+				}
+			)
+		);
+	}
+
+	/**
+	 * Recent shop orders delivered or billed into the person's areas, whoever dealt with them.
+	 *
+	 * @param array<int, mixed> $coverage From coverage().
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function area_orders( array $coverage ): array {
+		if ( ! $coverage || ! function_exists( 'wc_get_orders' ) ) {
+			return array();
+		}
+		$found = array();
+		$orders = wc_get_orders( array( 'limit' => 150, 'orderby' => 'date', 'order' => 'DESC', 'type' => 'shop_order', 'status' => array( 'wc-processing', 'wc-completed', 'wc-on-hold' ), 'date_created' => '>' . ( time() - 60 * DAY_IN_SECONDS ) ) );
+		foreach ( $orders as $order ) {
+			$postcode = $order->get_shipping_postcode() ?: $order->get_billing_postcode();
+			foreach ( $coverage as $entry ) {
+				foreach ( (array) $entry['territory']['prefixes'] as $prefix ) {
+					if ( TerritoryResolver::match_score( (string) $prefix, TerritoryResolver::outward( (string) $postcode ) ) > 0 ) {
+						$found[] = array(
+							'number'   => $order->get_order_number(),
+							'date'     => $order->get_date_created() ? $order->get_date_created()->date_i18n( get_option( 'date_format' ) ) : '',
+							'company'  => $order->get_billing_company() ?: __( '(no company given)', 'adaptive-customer-engagement' ),
+							'postcode' => TerritoryResolver::outward( (string) $postcode ),
+							'area'     => $entry['territory']['name'],
+							'items'    => $order->get_item_count(),
+							'total'    => (float) $order->get_total(),
+						);
+						continue 3;
+					}
+				}
+			}
+		}
+		return array_slice( $found, 0, 40 );
+	}
+
+	public function handle_lead(): void {
+		global $wpdb;
+		$id     = absint( $_POST['lead'] ?? 0 );
+		$status = sanitize_key( $_POST['status'] ?? '' );
+		check_admin_referer( 'ace_rep_lead_' . $id );
+		$person = $this->person_for_user( get_current_user_id() );
+		if ( $person && in_array( $status, array( 'new', 'contacted', 'closed' ), true ) ) {
+			$now = current_time( 'mysql', true );
+			// The person_id in the WHERE is what stops anyone changing a lead that is not theirs.
+			$wpdb->update( Schema::table_name( 'sales_leads' ), array( 'status' => $status, 'contacted_at' => 'new' === $status ? null : $now, 'updated_at' => $now ), array( 'id' => $id, 'person_id' => (int) $person['id'] ) );
+		}
+		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG ) );
+		exit;
+	}
+
+	public function handle_status(): void {
+		check_admin_referer( 'ace_rep_status' );
+		$person = $this->person_for_user( get_current_user_id() );
+		if ( $person ) {
+			$away  = 'away' === sanitize_key( $_POST['status'] ?? '' );
+			$until = sanitize_text_field( wp_unslash( $_POST['away_until'] ?? '' ) );
+			$this->sales->save_person( array_merge( $person, array( 'status' => $away ? 'away' : 'available', 'away_until' => $away ? $until : '' ) ), (int) $person['id'] );
+		}
+		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG ) );
+		exit;
+	}
+
+	public function render(): void {
+		global $wpdb;
+		$person = $this->person_for_user( get_current_user_id() );
+		if ( ! $person ) {
+			wp_die( esc_html__( 'Your login is not linked to a salesperson on this site.', 'adaptive-customer-engagement' ) );
+		}
+		$coverage = $this->coverage( $person );
+		$groups   = SalesRepository::product_groups();
+		$brands   = SalesRepository::brands();
+		$people   = $this->sales->people();
+		$mine     = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . Schema::table_name( 'sales_leads' ) . " WHERE person_id = %d AND status <> 'closed' ORDER BY status = 'new' DESC, kind = 'hot' DESC, created_at DESC LIMIT 100", (int) $person['id'] ), ARRAY_A ) ?: array();
+		$when     = static function ( string $utc ): string {
+			return get_date_from_gmt( $utc, get_option( 'date_format' ) . ' H:i' );
+		};
+		$label    = static function ( array $row ) use ( $groups, $brands ): string {
+			return implode( ' · ', array_filter( array( $row['postcode'] ?? '', $groups[ $row['product_group'] ?? '' ] ?? '', $brands[ $row['brand'] ?? '' ] ?? '' ) ) );
+		};
+		$away     = 'away' === $person['status'];
+		?>
+		<div class="wrap">
+			<h1><?php echo esc_html( sprintf( /* translators: %s: salesperson's name */ __( 'Leads for %s', 'adaptive-customer-engagement' ), $person['name'] ) ); ?></h1>
+
+			<h2><?php esc_html_e( 'Your areas', 'adaptive-customer-engagement' ); ?></h2>
+			<?php if ( ! $coverage ) : ?>
+				<p><?php esc_html_e( 'You have not been given any areas yet.', 'adaptive-customer-engagement' ); ?></p>
+			<?php else : ?>
+				<ul style="list-style:disc;margin-left:1.5em">
+				<?php foreach ( $coverage as $entry ) : ?>
+					<li><strong><?php echo esc_html( $entry['territory']['name'] ); ?></strong>:
+						<?php echo esc_html( $entry['groups'] ? implode( ', ', array_map( static function ( $slug ) use ( $groups ) { return $groups[ $slug ] ?? $slug; }, $entry['groups'] ) ) : __( 'all products', 'adaptive-customer-engagement' ) ); ?>
+						<span class="description">(<?php echo esc_html( implode( ', ', (array) $entry['territory']['prefixes'] ) ); ?>)</span></li>
+				<?php endforeach; ?>
+				</ul>
+			<?php endif; ?>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:1em 0">
+				<input type="hidden" name="action" value="ace_rep_status" />
+				<?php wp_nonce_field( 'ace_rep_status' ); ?>
+				<?php if ( $away ) : ?>
+					<p><strong><?php echo esc_html( $person['away_until'] ? sprintf( /* translators: %s: date */ __( 'You are marked as away until %s. New leads go to your cover.', 'adaptive-customer-engagement' ), $person['away_until'] ) : __( 'You are marked as away. New leads go to your cover.', 'adaptive-customer-engagement' ) ); ?></strong>
+					<button class="button" name="status" value="available"><?php esc_html_e( 'I am back', 'adaptive-customer-engagement' ); ?></button></p>
+				<?php else : ?>
+					<p><label><?php esc_html_e( 'Going away? Back on', 'adaptive-customer-engagement' ); ?> <input type="date" name="away_until" required min="<?php echo esc_attr( current_time( 'Y-m-d' ) ); ?>" /></label>
+					<button class="button" name="status" value="away"><?php esc_html_e( 'Mark me as away', 'adaptive-customer-engagement' ); ?></button></p>
+				<?php endif; ?>
+			</form>
+
+			<h2><?php echo esc_html( sprintf( /* translators: %d: number of leads */ __( 'Your open leads (%d)', 'adaptive-customer-engagement' ), count( $mine ) ) ); ?></h2>
+			<?php if ( ! $mine ) : ?>
+				<p><?php esc_html_e( 'Nothing waiting for you.', 'adaptive-customer-engagement' ); ?></p>
+			<?php else : ?>
+				<table class="widefat striped">
+					<thead><tr><th><?php esc_html_e( 'Received', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Who', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'About', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Details', 'adaptive-customer-engagement' ); ?></th><th></th></tr></thead>
+					<tbody>
+					<?php foreach ( $mine as $row ) : ?>
+						<tr>
+							<td><?php echo esc_html( $when( $row['created_at'] ) ); ?><br /><strong><?php echo esc_html( 'hot' === $row['kind'] ? __( 'Hot', 'adaptive-customer-engagement' ) : __( 'Warm', 'adaptive-customer-engagement' ) ); ?></strong><?php echo 'contacted' === $row['status'] ? ' · ' . esc_html__( 'contacted', 'adaptive-customer-engagement' ) : ''; ?></td>
+							<td><strong><?php echo esc_html( $row['contact_company'] ?: $row['contact_name'] ?: __( 'Unknown', 'adaptive-customer-engagement' ) ); ?></strong><br /><?php echo esc_html( $row['contact_name'] ); ?>
+								<?php if ( $row['contact_email'] ) : ?><br /><a href="mailto:<?php echo esc_attr( $row['contact_email'] ); ?>"><?php echo esc_html( $row['contact_email'] ); ?></a><?php endif; ?>
+								<?php if ( $row['contact_phone'] ) : ?><br /><a href="tel:<?php echo esc_attr( $row['contact_phone'] ); ?>"><?php echo esc_html( $row['contact_phone'] ); ?></a><?php endif; ?></td>
+							<td><?php echo esc_html( $label( $row ) ); ?><?php echo $row['item_count'] ? '<br />' . esc_html( sprintf( /* translators: 1: item count, 2: total */ __( '%1$d items, £%2$s', 'adaptive-customer-engagement' ), $row['item_count'], number_format_i18n( (float) $row['order_total'], 2 ) ) ) : ''; ?></td>
+							<td><?php echo esc_html( wp_trim_words( (string) $row['summary'], 40 ) ); ?></td>
+							<td>
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+									<input type="hidden" name="action" value="ace_rep_lead" /><input type="hidden" name="lead" value="<?php echo (int) $row['id']; ?>" />
+									<?php wp_nonce_field( 'ace_rep_lead_' . (int) $row['id'] ); ?>
+									<?php if ( 'new' === $row['status'] ) : ?><button class="button button-primary" name="status" value="contacted"><?php esc_html_e( 'Mark contacted', 'adaptive-customer-engagement' ); ?></button><?php endif; ?>
+									<button class="button" name="status" value="closed"><?php esc_html_e( 'Close', 'adaptive-customer-engagement' ); ?></button>
+								</form>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+
+			<?php $others = $this->area_leads( $person, $coverage ); ?>
+			<h2><?php esc_html_e( 'Other leads in your areas', 'adaptive-customer-engagement' ); ?></h2>
+			<p class="description"><?php esc_html_e( 'Leads from the last 90 days in the areas and products you cover that went to someone else or have no owner yet. Shown so nothing is missed; contact details stay with the owner.', 'adaptive-customer-engagement' ); ?></p>
+			<?php if ( ! $others ) : ?>
+				<p><?php esc_html_e( 'None.', 'adaptive-customer-engagement' ); ?></p>
+			<?php else : ?>
+				<table class="widefat striped">
+					<thead><tr><th><?php esc_html_e( 'Received', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Company', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'About', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'With', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Status', 'adaptive-customer-engagement' ); ?></th></tr></thead>
+					<tbody>
+					<?php foreach ( $others as $row ) : ?>
+						<tr>
+							<td><?php echo esc_html( $when( $row['created_at'] ) ); ?></td>
+							<td><?php echo esc_html( $row['contact_company'] ?: __( 'Not given', 'adaptive-customer-engagement' ) ); ?></td>
+							<td><?php echo esc_html( $label( $row ) ); ?><?php echo $row['item_count'] ? ' · ' . esc_html( sprintf( /* translators: 1: item count, 2: total */ __( '%1$d items, £%2$s', 'adaptive-customer-engagement' ), $row['item_count'], number_format_i18n( (float) $row['order_total'], 2 ) ) ) : ''; ?></td>
+							<td><?php echo esc_html( $people[ (int) $row['person_id'] ]['name'] ?? __( 'No one yet', 'adaptive-customer-engagement' ) ); ?></td>
+							<td><?php echo esc_html( array( 'new' => __( 'New', 'adaptive-customer-engagement' ), 'contacted' => __( 'Contacted', 'adaptive-customer-engagement' ), 'closed' => __( 'Closed', 'adaptive-customer-engagement' ) )[ $row['status'] ] ?? $row['status'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+
+			<?php $orders = $this->area_orders( $coverage ); ?>
+			<?php if ( function_exists( 'wc_get_orders' ) ) : ?>
+				<h2><?php esc_html_e( 'Recent website orders in your areas', 'adaptive-customer-engagement' ); ?></h2>
+				<p class="description"><?php esc_html_e( 'Orders placed on the website in the last 60 days, whoever dealt with them.', 'adaptive-customer-engagement' ); ?></p>
+				<?php if ( ! $orders ) : ?>
+					<p><?php esc_html_e( 'None.', 'adaptive-customer-engagement' ); ?></p>
+				<?php else : ?>
+					<table class="widefat striped">
+						<thead><tr><th><?php esc_html_e( 'Order', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Date', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Company', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Area', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Items', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Total', 'adaptive-customer-engagement' ); ?></th></tr></thead>
+						<tbody>
+						<?php foreach ( $orders as $order ) : ?>
+							<tr><td>#<?php echo esc_html( $order['number'] ); ?></td><td><?php echo esc_html( $order['date'] ); ?></td><td><?php echo esc_html( $order['company'] ); ?></td><td><?php echo esc_html( $order['area'] . ' (' . $order['postcode'] . ')' ); ?></td><td><?php echo (int) $order['items']; ?></td><td>£<?php echo esc_html( number_format_i18n( $order['total'], 2 ) ); ?></td></tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+				<?php endif; ?>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+}

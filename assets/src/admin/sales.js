@@ -75,7 +75,63 @@ function GroupChecks( { groups, value, onChange } ) {
 	);
 }
 
-function TerritoryMap( { outlines, territories, people, selectedId, onPick } ) {
+// Who would get a lead for this product in this territory: the first person on it who sells it.
+function repFor( territory, people, product ) {
+	for ( const assignment of territory?.assignments || [] ) {
+		const person = people.find( ( one ) => one.id === assignment.person_id );
+		const sells = assignment.product_groups?.length ? assignment.product_groups : person?.product_groups || [];
+		if ( person && ( ! product || ! sells.length || sells.includes( product ) ) ) {
+			return person;
+		}
+	}
+	return null;
+}
+
+const repColour = ( person, people ) => PALETTE[ Math.max( 0, people.findIndex( ( one ) => one.id === person.id ) ) % PALETTE.length ];
+
+// The outline of each territory: every district edge that does not have the same territory on both
+// sides. Neighbouring districts share their boundary points exactly, so an edge seen twice with one
+// owner is inside a territory and is dropped.
+function territoryBorders( features, ownerOf ) {
+	const edges = new Map();
+	features.forEach( ( feature ) => {
+		const owner = ownerOf[ feature.properties.district ] || 0;
+		const polygons = feature.geometry.type === 'Polygon' ? [ feature.geometry.coordinates ] : feature.geometry.coordinates;
+		polygons.forEach( ( polygon ) => polygon.forEach( ( ring ) => {
+			for ( let at = 1; at < ring.length; at++ ) {
+				const from = ring[ at - 1 ];
+				const to = ring[ at ];
+				const a = from[ 0 ] + ',' + from[ 1 ];
+				const b = to[ 0 ] + ',' + to[ 1 ];
+				const key = a < b ? a + '|' + b : b + '|' + a;
+				const seen = edges.get( key );
+				if ( ! seen ) {
+					edges.set( key, { line: [ from, to ], owner, keep: true } );
+				} else if ( seen.owner === owner ) {
+					seen.keep = false;
+				}
+			}
+		} ) );
+	} );
+	const lines = [];
+	edges.forEach( ( edge ) => edge.keep && edge.owner && lines.push( edge.line ) );
+	return { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: lines } };
+}
+
+function hatchImage() {
+	const size = 8;
+	const data = new Uint8ClampedArray( size * size * 4 );
+	for ( let y = 0; y < size; y++ ) {
+		for ( let x = 0; x < size; x++ ) {
+			if ( ( x + y ) % size < 2 ) {
+				data.set( [ 201, 42, 42, 255 ], ( y * size + x ) * 4 );
+			}
+		}
+	}
+	return { width: size, height: size, data };
+}
+
+function TerritoryMap( { outlines, territories, people, product, selectedId, onPick } ) {
 	const node = useRef( null );
 	const map = useRef( null );
 	const features = useRef( null );
@@ -98,7 +154,11 @@ function TerritoryMap( { outlines, territories, people, selectedId, onPick } ) {
 			features.current = data.features;
 			instance.addSource( 'districts', { type: 'geojson', data, promoteId: 'district' } );
 			instance.addLayer( { id: 'district-fill', type: 'fill', source: 'districts', paint: { 'fill-color': [ 'coalesce', [ 'get', 'colour' ], '#ced4da' ], 'fill-opacity': [ 'coalesce', [ 'get', 'opacity' ], 0.15 ] } } );
+			instance.addImage( 'no-rep', hatchImage() );
+			instance.addLayer( { id: 'district-hatch', type: 'fill', source: 'districts', filter: [ '==', [ 'get', 'norep' ], 1 ], paint: { 'fill-pattern': 'no-rep', 'fill-opacity': 0.75 } } );
 			instance.addLayer( { id: 'district-line', type: 'line', source: 'districts', paint: { 'line-color': '#495057', 'line-width': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 1.6, 0.25 ], 'line-opacity': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 0.9, 0.35 ] } } );
+			instance.addSource( 'borders', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } );
+			instance.addLayer( { id: 'territory-border', type: 'line', source: 'borders', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1d2327', 'line-width': [ 'interpolate', [ 'linear' ], [ 'zoom' ], 4, 1.4, 8, 3, 11, 4.5 ] } } );
 			instance.on( 'mousemove', 'district-fill', ( event ) => {
 				const props = event.features[ 0 ].properties;
 				instance.getCanvas().style.cursor = 'pointer';
@@ -125,18 +185,24 @@ function TerritoryMap( { outlines, territories, people, selectedId, onPick } ) {
 		if ( ! ready || ! features.current ) {
 			return;
 		}
-		const names = Object.fromEntries( people.map( ( person ) => [ person.id, person.name ] ) );
-		const order = territories.map( ( territory ) => territory.id );
+		const ownerOf = {};
+		const reps = {};
 		features.current.forEach( ( feature ) => {
 			const owner = owningTerritory( feature.properties.district, territories );
-			const who = owner ? owner.assignments.map( ( item ) => names[ item.person_id ] ).filter( Boolean ) : [];
-			feature.properties.colour = owner ? ( owner.enabled ? PALETTE[ order.indexOf( owner.id ) % PALETTE.length ] : '#343a40' ) : null;
-			feature.properties.opacity = owner ? ( who.length ? 0.6 : 0.28 ) : null;
+			if ( owner && ! ( owner.id in reps ) ) {
+				reps[ owner.id ] = owner.enabled ? repFor( owner, people, product ) : null;
+			}
+			const rep = owner ? reps[ owner.id ] : null;
+			ownerOf[ feature.properties.district ] = owner ? owner.id : 0;
+			feature.properties.colour = rep ? repColour( rep, people ) : owner ? '#f1f3f5' : null;
+			feature.properties.opacity = owner ? ( rep ? 0.62 : 0.5 ) : null;
+			feature.properties.norep = owner && ! rep ? 1 : 0;
 			feature.properties.selected = owner && owner.id === selectedId ? 1 : 0;
-			feature.properties.label = owner ? `${ owner.name }${ owner.enabled ? '' : ` (${ __( 'off', TD ) })` }<br>${ who.length ? who.join( ', ' ) : __( 'Nobody assigned', TD ) }` : '';
+			feature.properties.label = owner ? `${ owner.name }${ owner.enabled ? '' : ` (${ __( 'off', TD ) })` }<br>${ rep ? rep.name : __( 'No rep for this product', TD ) }` : '';
 		} );
 		map.current.getSource( 'districts' ).setData( { type: 'FeatureCollection', features: features.current } );
-	}, [ ready, territories, people, selectedId ] );
+		map.current.getSource( 'borders' ).setData( territoryBorders( features.current, ownerOf ) );
+	}, [ ready, territories, people, product, selectedId ] );
 
 	return <div ref={ node } className="ace-sales__map" />;
 }
@@ -267,6 +333,7 @@ export default function SalesView( { active } ) {
 	const [ territory, setTerritory ] = useState( null );
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
+	const [ mapProduct, setMapProduct ] = useState( '' );
 	const [ test, setTest ] = useState( { postcode: '', product: '', brand: '', result: null } );
 
 	const run = async ( work ) => {
@@ -295,6 +362,7 @@ export default function SalesView( { active } ) {
 	const groups = data?.product_groups || {};
 	const brands = data?.brands || {};
 	const hasBrands = Object.keys( brands ).length > 0;
+	const shownProduct = mapProduct in groups ? mapProduct : Object.keys( groups )[ 0 ] || '';
 	const people = data?.people || [];
 	const territories = useMemo( () => {
 		const saved = data?.territories || [];
@@ -375,7 +443,18 @@ export default function SalesView( { active } ) {
 			<div className="ace-sales__layout">
 				<div className="ace-sales__mapwrap">
 					{ data.outlines ? (
-						<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } selectedId={ territory?.id || 0 } onPick={ pickDistrict } />
+						<>
+							<div className="ace-sales__legend">
+								<SelectControl __nextHasNoMarginBottom label={ __( 'Show reps for', TD ) } value={ shownProduct } options={ Object.entries( groups ).map( ( [ value, label ] ) => ( { value, label } ) ) } onChange={ setMapProduct } />
+								<ul>
+									{ people.filter( ( person ) => territories.some( ( item ) => item.enabled && repFor( item, people, shownProduct )?.id === person.id ) ).map( ( person ) => (
+										<li key={ person.id }><span className="ace-sales__swatch" style={ { background: repColour( person, people ) } } />{ person.name }</li>
+									) ) }
+									{ territories.some( ( item ) => ! repFor( item, people, shownProduct ) ) && <li><span className="ace-sales__swatch is-hatched" />{ __( 'No rep yet', TD ) }</li> }
+								</ul>
+							</div>
+							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } product={ shownProduct } selectedId={ territory?.id || 0 } onPick={ pickDistrict } />
+						</>
 					) : (
 						<div className="ace-sales__empty">
 							<p>{ __( 'The map needs UK postcode outlines. They are downloaded once and kept on this site.', TD ) }</p>
@@ -403,7 +482,7 @@ export default function SalesView( { active } ) {
 								{ territories.map( ( item, index ) => (
 									<li key={ item.id }>
 										<button type="button" onClick={ () => setTerritory( item ) }>
-											<span className="ace-sales__swatch" style={ { background: item.enabled ? PALETTE[ index % PALETTE.length ] : '#343a40' } } />
+											<span className={ `ace-sales__swatch${ item.enabled && ! repFor( item, people, shownProduct ) ? ' is-hatched' : '' }` } style={ { background: item.enabled ? ( repFor( item, people, shownProduct ) ? repColour( repFor( item, people, shownProduct ), people ) : undefined ) : '#343a40' } } />
 											<strong>{ item.name }</strong>
 											<span>
 												{ item.assignments.length
