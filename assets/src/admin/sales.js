@@ -406,6 +406,29 @@ export default function SalesView( { active } ) {
 		setTerritory( { ...territory, prefixes: has ? territory.prefixes.filter( ( item ) => item !== key && item !== `${ key }*` ) : [ ...territory.prefixes, key ] } );
 	};
 
+	// One cell of the grid: make this person the one for this product in this territory.
+	const assignCell = ( item, group, personId ) => {
+		const all = Object.keys( groups );
+		const kept = [];
+		item.assignments.forEach( ( one ) => {
+			const owner = people.find( ( who ) => who.id === one.person_id );
+			const sells = one.product_groups?.length ? one.product_groups : owner?.product_groups?.length ? owner.product_groups : all;
+			const rest = sells.filter( ( slug ) => slug !== group && all.includes( slug ) );
+			if ( rest.length ) {
+				kept.push( { ...one, product_groups: rest } );
+			}
+		} );
+		if ( personId ) {
+			const mine = kept.find( ( one ) => one.person_id === personId );
+			if ( mine ) {
+				mine.product_groups = [ ...mine.product_groups, group ];
+			} else {
+				kept.push( { person_id: personId, product_groups: [ group ], brands: [] } );
+			}
+		}
+		return run( () => api( `/admin/sales/territories/${ item.id }`, 'PUT', { ...item, assignments: kept } ) );
+	};
+
 	const saveTerritory = async () => {
 		const next = await run( () => api( territory.id ? `/admin/sales/territories/${ territory.id }` : '/admin/sales/territories', territory.id ? 'PUT' : 'POST', territory ) );
 		if ( next ) {
@@ -478,22 +501,43 @@ export default function SalesView( { active } ) {
 
 					{ tab === 'territories' && ! territory && (
 						<>
-							<ul className="ace-sales__list">
-								{ territories.map( ( item, index ) => (
-									<li key={ item.id }>
-										<button type="button" onClick={ () => setTerritory( item ) }>
-											<span className={ `ace-sales__swatch${ item.enabled && ! repFor( item, people, shownProduct ) ? ' is-hatched' : '' }` } style={ { background: item.enabled ? ( repFor( item, people, shownProduct ) ? repColour( repFor( item, people, shownProduct ), people ) : undefined ) : '#343a40' } } />
-											<strong>{ item.name }</strong>
-											<span>
-												{ item.assignments.length
-													? item.assignments.map( ( assignment ) => people.find( ( one ) => one.id === assignment.person_id )?.name ).filter( Boolean ).join( ', ' )
-													: __( 'Nobody assigned', TD ) }
-												{ ! item.enabled && ` · ${ __( 'off', TD ) }` }
-											</span>
-										</button>
-									</li>
-								) ) }
-							</ul>
+							{ !! territories.length && (
+								<>
+									<table className="ace-sales__grid">
+										<thead>
+											<tr>
+												<th>{ __( 'Territory', TD ) }</th>
+												{ Object.entries( groups ).map( ( [ slug, label ] ) => <th key={ slug }>{ label }</th> ) }
+											</tr>
+										</thead>
+										<tbody>
+											{ territories.map( ( item ) => (
+												<tr key={ item.id } className={ item.enabled ? '' : 'is-off' }>
+													<th scope="row">
+														<button type="button" onClick={ () => setTerritory( item ) } title={ __( 'Edit postcodes, cover and brands', TD ) }>{ item.name }</button>
+														{ ! item.enabled && <small>{ __( 'off', TD ) }</small> }
+													</th>
+													{ Object.keys( groups ).map( ( slug ) => {
+														const rep = repFor( item, people, slug );
+														const others = item.assignments.filter( ( one ) => one.person_id !== rep?.id && repFor( { assignments: [ one ] }, people, slug ) ).length;
+														return (
+															<td key={ slug } className={ rep ? '' : 'is-empty' }>
+																<span className={ `ace-sales__swatch${ rep ? '' : ' is-hatched' }` } style={ { background: rep ? repColour( rep, people ) : undefined } } />
+																<select aria-label={ `${ item.name }: ${ groups[ slug ] }` } value={ rep?.id || 0 } disabled={ busy } onChange={ ( event ) => assignCell( item, slug, parseInt( event.target.value, 10 ) ) }>
+																	<option value={ 0 }>{ __( 'No one yet', TD ) }</option>
+																	{ people.map( ( one ) => <option key={ one.id } value={ one.id }>{ one.name }</option> ) }
+																</select>
+																{ others > 0 && <small>{ sprintf( /* translators: %d: number of people */ __( '+%d cover', TD ), others ) }</small> }
+															</td>
+														);
+													} ) }
+												</tr>
+											) ) }
+										</tbody>
+									</table>
+									<p className="ace-sales__hint">{ __( 'Pick who gets leads for each territory and product. Changes save straight away. Choosing a name replaces anyone else set for that product there; open a territory by its name to change postcodes, add cover or split by brand.', TD ) }</p>
+								</>
+							) }
 							{ ! territories.length && <p>{ __( 'No territories yet.', TD ) }</p> }
 							<div className="ace-sales__actions">
 								<Button variant="primary" onClick={ () => setTerritory( { ...emptyTerritory } ) }>{ __( 'Add territory', TD ) }</Button>
