@@ -1,11 +1,13 @@
 import { Button, Card, CardBody, CheckboxControl, Notice, SelectControl, Spinner, TextControl, TextareaControl, ToggleControl } from '@wordpress/components';
-import { createElement, Fragment, useEffect, useMemo, useRef, useState } from '@wordpress/element';
+import { createElement, Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { BarChart } from '@mui/x-charts/BarChart';
 import { LineChart } from '@mui/x-charts/LineChart';
 import { PieChart } from '@mui/x-charts/PieChart';
 import { render } from '@wordpress/element';
 import './style.scss';
+
+const SalesView = lazy(() => import(/* webpackChunkName: "admin-sales" */ './sales'));
 
 const config = window.ACEAdminConfig || {};
 const ADMIN_PAGE_PREFIX = 'adaptive-customer-engagement-';
@@ -89,7 +91,7 @@ const NAV_GROUPS = [
 	},
 	{
 		label: __('Reporting', 'adaptive-customer-engagement'),
-		items: ['sessions', 'companies', 'commerce', 'calls', 'chats', 'forms'],
+		items: ['sessions', 'companies', 'commerce', 'calls', 'chats', 'forms', 'sales'],
 	},
 	{
 		label: __('Setup', 'adaptive-customer-engagement'),
@@ -131,6 +133,11 @@ const PAGE_META = {
 		title: __('Forms', 'adaptive-customer-engagement'),
 		icon: 'feedback',
 		description: __('Review captured form submissions with the declared contact details, the linked session journey, and the confirmed company behind each enquiry.', 'adaptive-customer-engagement'),
+	},
+	sales: {
+		title: __('Sales territories', 'adaptive-customer-engagement'),
+		icon: 'location-alt',
+		description: __('Set who covers which postcodes and products, so leads from the website reach the right salesperson.', 'adaptive-customer-engagement'),
 	},
 	numbers: {
 		title: __('Phone numbers', 'adaptive-customer-engagement'),
@@ -6544,7 +6551,7 @@ function App() {
 		};
 	}, []);
 
-	const screenOrder = ['dashboard', 'sessions', 'companies', 'commerce', 'calls', 'chats', 'forms', 'numbers', 'settings', 'privacy', 'enrichment', 'amazon-connect', 'ai-agent', 'import-export'];
+	const screenOrder = ['dashboard', 'sessions', 'companies', 'commerce', 'calls', 'chats', 'forms', 'sales', 'numbers', 'settings', 'privacy', 'enrichment', 'amazon-connect', 'ai-agent', 'import-export'];
 	const hideHero = (
 		(page === 'chats' && !!route?.params?.get('ace_chat'))
 		|| (page === 'sessions' && !!route?.params?.get('ace_session'))
@@ -6559,6 +6566,7 @@ function App() {
 		calls: createElement(CallsView, { active: page === 'calls', route }),
 		chats: createElement(ChatsView, { active: page === 'chats', route }),
 		forms: createElement(FormsView, { active: page === 'forms' }),
+		sales: createElement(Suspense, { fallback: createElement(Spinner) }, createElement(SalesView, { active: page === 'sales' })),
 		numbers: createElement(NumbersView, { active: page === 'numbers', route }),
 		settings: createElement(SettingsView, { section: 'settings', active: page === 'settings' }),
 		privacy: createElement(SettingsView, { section: 'privacy', active: page === 'privacy' }),

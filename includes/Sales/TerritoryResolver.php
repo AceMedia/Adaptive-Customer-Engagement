@@ -1,0 +1,167 @@
+<?php
+/**
+ * Works out which salesperson covers a postcode and product group.
+ *
+ * Pure logic: it is handed the territories and people, so it runs without a database.
+ *
+ * @package ACE\AdaptiveCustomerEngagement
+ */
+
+namespace ACE\AdaptiveCustomerEngagement\Sales;
+
+defined( 'ABSPATH' ) || exit;
+
+final class TerritoryResolver {
+	/**
+	 * Reduce a postcode to its outward code, such as "S6" from "s6 2ab".
+	 *
+	 * @param string $postcode Postcode or outward code.
+	 * @return string
+	 */
+	public static function outward( string $postcode ): string {
+		$code = preg_replace( '/[^A-Z0-9]/', '', strtoupper( $postcode ) );
+		if ( preg_match( '/^([A-Z]{1,2}[0-9][A-Z0-9]?)[0-9][A-Z]{2}$/', $code, $match ) ) {
+			return $match[1];
+		}
+		return (string) $code;
+	}
+
+	/**
+	 * Tidy a prefix as stored: "s6*" becomes "S6*".
+	 *
+	 * @param string $prefix Raw prefix.
+	 * @return string Empty when the prefix is not usable.
+	 */
+	public static function normalise_prefix( string $prefix ): string {
+		$prefix = preg_replace( '/[^A-Z0-9*]/', '', strtoupper( $prefix ) );
+		return preg_match( '/^[A-Z]{1,2}([0-9][A-Z0-9]?)?\*?$/', (string) $prefix ) ? $prefix : '';
+	}
+
+	/**
+	 * How closely a prefix matches an outward code. 0 means no match.
+	 *
+	 * Letters alone ("S", "S*") mean that postcode area only, so "S" never takes "SA" or "SK".
+	 * "S6*" takes every district starting S6. "S6" takes district S6 alone and outranks "S6*".
+	 *
+	 * @param string $prefix  Stored prefix.
+	 * @param string $outward Outward code.
+	 * @return int
+	 */
+	public static function match_score( string $prefix, string $outward ): int {
+		$wild = '*' === substr( $prefix, -1 );
+		$base = rtrim( $prefix, '*' );
+		if ( '' === $base || '' === $outward ) {
+			return 0;
+		}
+		if ( ctype_alpha( $base ) ) {
+			preg_match( '/^[A-Z]+/', $outward, $area );
+			return ( $area[0] ?? '' ) === $base ? strlen( $base ) * 10 : 0;
+		}
+		if ( $wild ) {
+			return 0 === strpos( $outward, $base ) ? strlen( $base ) * 10 : 0;
+		}
+		return $outward === $base ? strlen( $base ) * 10 + 5 : 0;
+	}
+
+	/**
+	 * Whether a person can take a lead today.
+	 *
+	 * @param array<string, mixed> $person Person row.
+	 * @param string               $today  Date as Y-m-d.
+	 * @return bool
+	 */
+	public static function is_available( array $person, string $today ): bool {
+		$status = (string) ( $person['status'] ?? 'available' );
+		if ( 'off' === $status ) {
+			return false;
+		}
+		if ( 'away' === $status ) {
+			$until = (string) ( $person['away_until'] ?? '' );
+			return '' !== $until && $until < $today;
+		}
+		return true;
+	}
+
+	/**
+	 * Find the salesperson for a postcode and product group.
+	 *
+	 * The closest matching territory is tried first. If nobody there sells the product or is
+	 * available, the next overlapping territory is tried. A closest territory that is switched
+	 * off stops the search: that area takes no website leads.
+	 *
+	 * @param string                           $postcode    Postcode or outward code.
+	 * @param string                           $product     Product group slug, or '' for any.
+	 * @param array<int, array<string, mixed>> $territories Territory rows with decoded prefixes and assignments.
+	 * @param array<int, array<string, mixed>> $people      People keyed by ID.
+	 * @param string                           $country     Country code.
+	 * @param string                           $today       Date as Y-m-d.
+	 * @return array{person: ?array, territory: ?array, reason: string, fallback: bool, tried: array}
+	 */
+	public static function resolve( string $postcode, string $product, array $territories, array $people, string $country = 'GB', string $today = '' ): array {
+		$today   = $today ?: gmdate( 'Y-m-d' );
+		$outward = self::outward( $postcode );
+		$matches = array();
+
+		foreach ( $territories as $territory ) {
+			if ( strtoupper( (string) ( $territory['country_code'] ?? 'GB' ) ) !== strtoupper( $country ) ) {
+				continue;
+			}
+			$best = 0;
+			foreach ( (array) ( $territory['prefixes'] ?? array() ) as $prefix ) {
+				$best = max( $best, self::match_score( (string) $prefix, $outward ) );
+			}
+			if ( $best > 0 ) {
+				$matches[] = array( $best, (int) ( $territory['priority'] ?? 0 ), $territory );
+			}
+		}
+
+		$empty = array( 'person' => null, 'territory' => null, 'reason' => 'no_territory', 'fallback' => false, 'tried' => array() );
+		if ( ! $matches ) {
+			return $empty;
+		}
+
+		usort(
+			$matches,
+			static function ( array $a, array $b ): int {
+				return array( $b[0], $b[1] ) <=> array( $a[0], $a[1] );
+			}
+		);
+
+		if ( empty( $matches[0][2]['enabled'] ) ) {
+			return array_merge( $empty, array( 'territory' => $matches[0][2], 'reason' => 'area_off' ) );
+		}
+
+		$tried  = array();
+		$reason = 'nobody_for_product';
+		foreach ( $matches as $index => $match ) {
+			$territory = $match[2];
+			if ( empty( $territory['enabled'] ) ) {
+				continue;
+			}
+			foreach ( (array) ( $territory['assignments'] ?? array() ) as $assignment ) {
+				$person = $people[ (int) ( $assignment['person_id'] ?? 0 ) ] ?? null;
+				if ( ! $person ) {
+					continue;
+				}
+				$groups = array_filter( (array) ( $assignment['product_groups'] ?? array() ) ) ?: array_filter( (array) ( $person['product_groups'] ?? array() ) );
+				if ( '' !== $product && $groups && ! in_array( $product, $groups, true ) ) {
+					continue;
+				}
+				if ( ! self::is_available( $person, $today ) ) {
+					$tried[] = (int) $person['id'];
+					$reason  = 'nobody_available';
+					continue;
+				}
+				return array(
+					'person'    => $person,
+					'territory' => $territory,
+					'reason'    => 'matched',
+					'fallback'  => $index > 0 || (bool) $tried,
+					'tried'     => $tried,
+				);
+			}
+		}
+
+		return array_merge( $empty, array( 'territory' => $matches[0][2], 'reason' => $reason, 'tried' => $tried ) );
+	}
+}

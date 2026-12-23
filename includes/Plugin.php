@@ -132,6 +132,7 @@ final class Plugin {
 		add_action( 'plugins_loaded', array( $this, 'load_textdomain' ) );
 		add_action( 'rest_api_init', array( $tracking, 'register_routes' ) );
 		add_action( 'rest_api_init', array( $admin, 'register_routes' ) );
+		add_action( 'rest_api_init', array( new \ACE\AdaptiveCustomerEngagement\REST\SalesController(), 'register_routes' ) );
 		add_action( 'admin_post_ace_export_sessions', array( $admin, 'export_sessions' ) );
 		add_action( 'admin_post_ace_export_companies', array( $admin, 'export_companies' ) );
 		add_action( 'admin_post_ace_export_calls', array( $admin, 'export_calls' ) );

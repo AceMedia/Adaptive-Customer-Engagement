@@ -1,0 +1,212 @@
+<?php
+/**
+ * Admin REST routes for salespeople, territories and the postcode outlines behind the map.
+ *
+ * @package ACE\AdaptiveCustomerEngagement
+ */
+
+namespace ACE\AdaptiveCustomerEngagement\REST;
+
+use ACE\AdaptiveCustomerEngagement\Sales\SalesRepository;
+use ACE\AdaptiveCustomerEngagement\Security\Capabilities;
+use WP_Error;
+use WP_REST_Request;
+use WP_REST_Response;
+
+defined( 'ABSPATH' ) || exit;
+
+final class SalesController {
+	private const OUTLINE_SOURCE = 'https://raw.githubusercontent.com/missinglink/uk-postcode-polygons/master/geojson/';
+	private const OUTLINE_INDEX  = 'https://api.github.com/repos/missinglink/uk-postcode-polygons/contents/geojson';
+	private const OUTLINE_STATE  = 'ace_sales_outline_state';
+	private const OUTLINE_BATCH  = 12;
+
+	/** @var string */
+	private $namespace = 'adaptive-customer-engagement/v1';
+
+	/** @var SalesRepository */
+	private $sales;
+
+	public function __construct( ?SalesRepository $sales = null ) {
+		$this->sales = $sales ?: new SalesRepository();
+	}
+
+	public function register_routes(): void {
+		$manage = array( $this, 'can_manage' );
+		$routes = array(
+			array( '/admin/sales', 'GET', 'overview' ),
+			array( '/admin/sales/people', 'POST', 'save_person' ),
+			array( '/admin/sales/people/(?P<id>\d+)', 'PUT', 'save_person' ),
+			array( '/admin/sales/people/(?P<id>\d+)', 'DELETE', 'delete_person' ),
+			array( '/admin/sales/territories', 'POST', 'save_territory' ),
+			array( '/admin/sales/territories/(?P<id>\d+)', 'PUT', 'save_territory' ),
+			array( '/admin/sales/territories/(?P<id>\d+)', 'DELETE', 'delete_territory' ),
+			array( '/admin/sales/groups', 'POST', 'save_groups' ),
+			array( '/admin/sales/seed-zones', 'POST', 'seed_zones' ),
+			array( '/admin/sales/resolve', 'GET', 'resolve' ),
+			array( '/admin/sales/outlines', 'POST', 'fetch_outlines' ),
+		);
+		foreach ( $routes as $route ) {
+			register_rest_route(
+				$this->namespace,
+				$route[0],
+				array(
+					'methods'             => $route[1],
+					'permission_callback' => $manage,
+					'callback'            => array( $this, $route[2] ),
+				)
+			);
+		}
+	}
+
+	public function can_manage(): bool {
+		return current_user_can( Capabilities::MANAGE );
+	}
+
+	public function overview(): WP_REST_Response {
+		return rest_ensure_response( $this->payload() );
+	}
+
+	public function save_person( WP_REST_Request $request ) {
+		$id = $this->sales->save_person( (array) $request->get_json_params(), absint( $request['id'] ) );
+		return $id ? rest_ensure_response( $this->payload() ) : new WP_Error( 'ace_sales_person_invalid', __( 'A salesperson needs a name.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+	}
+
+	public function delete_person( WP_REST_Request $request ): WP_REST_Response {
+		$this->sales->delete_person( absint( $request['id'] ) );
+		return rest_ensure_response( $this->payload() );
+	}
+
+	public function save_territory( WP_REST_Request $request ) {
+		$id = $this->sales->save_territory( (array) $request->get_json_params(), absint( $request['id'] ) );
+		return $id ? rest_ensure_response( $this->payload() ) : new WP_Error( 'ace_sales_territory_invalid', __( 'A territory needs a name.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+	}
+
+	public function delete_territory( WP_REST_Request $request ): WP_REST_Response {
+		$this->sales->delete_territory( absint( $request['id'] ) );
+		return rest_ensure_response( $this->payload() );
+	}
+
+	public function save_groups( WP_REST_Request $request ): WP_REST_Response {
+		SalesRepository::save_product_groups( (array) ( $request->get_json_params()['labels'] ?? array() ) );
+		return rest_ensure_response( $this->payload() );
+	}
+
+	public function seed_zones(): WP_REST_Response {
+		$result = $this->sales->seed_from_shipping_zones();
+		return rest_ensure_response( array_merge( $this->payload(), array( 'seeded' => $result ) ) );
+	}
+
+	public function resolve( WP_REST_Request $request ): WP_REST_Response {
+		$result = $this->sales->resolve(
+			sanitize_text_field( (string) $request['postcode'] ),
+			sanitize_title( (string) $request['product'] ),
+			strtoupper( sanitize_key( (string) ( $request['country'] ?: 'GB' ) ) )
+		);
+		return rest_ensure_response(
+			array(
+				'reason'    => $result['reason'],
+				'fallback'  => $result['fallback'],
+				'person'    => $result['person'] ? array( 'id' => $result['person']['id'], 'name' => $result['person']['name'] ) : null,
+				'territory' => $result['territory'] ? array( 'id' => $result['territory']['id'], 'name' => $result['territory']['name'] ) : null,
+				'tried'     => $result['tried'],
+			)
+		);
+	}
+
+	/**
+	 * Download UK postcode district outlines in batches and keep one trimmed copy in uploads.
+	 *
+	 * The outlines are an export of Wikipedia's postcode maps (CC BY-SA), so they are fetched on
+	 * request and credited on the map, not shipped inside the plugin.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function fetch_outlines() {
+		$file  = $this->outline_path();
+		$state = get_option( self::OUTLINE_STATE );
+		if ( ! is_array( $state ) || empty( $state['pending'] ) && empty( $state['done'] ) ) {
+			$index = wp_remote_get( self::OUTLINE_INDEX, array( 'timeout' => 20, 'headers' => array( 'Accept' => 'application/vnd.github+json' ) ) );
+			$names = is_wp_error( $index ) ? null : json_decode( (string) wp_remote_retrieve_body( $index ), true );
+			if ( ! is_array( $names ) || ! isset( $names[0]['name'] ) ) {
+				return new WP_Error( 'ace_sales_outline_index', __( 'The list of postcode outlines could not be fetched. Try again shortly.', 'adaptive-customer-engagement' ), array( 'status' => 502 ) );
+			}
+			$pending = array();
+			foreach ( $names as $entry ) {
+				if ( preg_match( '/^([A-Z]{1,2})\.geojson$/', (string) $entry['name'], $match ) ) {
+					$pending[] = $match[1];
+				}
+			}
+			$state = array( 'pending' => $pending, 'done' => 0, 'total' => count( $pending ) );
+			wp_mkdir_p( dirname( $file ) );
+			file_put_contents( $file . '.part', '' );
+		}
+
+		$batch = array_splice( $state['pending'], 0, self::OUTLINE_BATCH );
+		$lines = '';
+		foreach ( $batch as $area ) {
+			$response = wp_remote_get( self::OUTLINE_SOURCE . $area . '.geojson', array( 'timeout' => 20 ) );
+			$data     = is_wp_error( $response ) ? null : json_decode( (string) wp_remote_retrieve_body( $response ), true );
+			foreach ( (array) ( $data['features'] ?? array() ) as $feature ) {
+				$geometry = $feature['geometry'] ?? null;
+				$name     = strtoupper( (string) ( $feature['properties']['name'] ?? '' ) );
+				if ( ! is_array( $geometry ) || '' === $name ) {
+					continue;
+				}
+				$geometry['coordinates'] = self::trim_coordinates( $geometry['coordinates'] ?? array() );
+				$lines                  .= wp_json_encode(
+					array(
+						'type'       => 'Feature',
+						'properties' => array( 'district' => $name, 'area' => $area ),
+						'geometry'   => $geometry,
+					)
+				) . "\n";
+			}
+			++$state['done'];
+		}
+		file_put_contents( $file . '.part', $lines, FILE_APPEND );
+
+		if ( ! $state['pending'] ) {
+			$features = array_filter( explode( "\n", (string) file_get_contents( $file . '.part' ) ) );
+			file_put_contents( $file, '{"type":"FeatureCollection","features":[' . implode( ',', $features ) . ']}' );
+			unlink( $file . '.part' );
+			delete_option( self::OUTLINE_STATE );
+			return rest_ensure_response( array( 'complete' => true, 'done' => $state['done'], 'total' => $state['total'], 'outlines' => $this->outline_url() ) );
+		}
+
+		update_option( self::OUTLINE_STATE, $state, false );
+		return rest_ensure_response( array( 'complete' => false, 'done' => $state['done'], 'total' => $state['total'] ) );
+	}
+
+	/** Round to four decimal places (about ten metres) and drop any height value. */
+	private static function trim_coordinates( $coordinates ) {
+		if ( is_array( $coordinates ) && isset( $coordinates[0] ) && is_numeric( $coordinates[0] ) ) {
+			return array( round( (float) $coordinates[0], 4 ), round( (float) ( $coordinates[1] ?? 0 ), 4 ) );
+		}
+		return is_array( $coordinates ) ? array_map( array( self::class, 'trim_coordinates' ), $coordinates ) : array();
+	}
+
+	private function outline_path(): string {
+		return trailingslashit( wp_upload_dir()['basedir'] ) . 'ace-engagement/geo/uk-postcode-districts.geojson';
+	}
+
+	private function outline_url(): string {
+		$path = $this->outline_path();
+		return file_exists( $path ) ? trailingslashit( wp_upload_dir()['baseurl'] ) . 'ace-engagement/geo/uk-postcode-districts.geojson?v=' . filemtime( $path ) : '';
+	}
+
+	private function payload(): array {
+		$users = array();
+		foreach ( get_users( array( 'fields' => array( 'ID', 'display_name', 'user_email' ), 'number' => 200, 'orderby' => 'display_name', 'capability__in' => array( 'edit_posts', 'manage_woocommerce', Capabilities::VIEW ) ) ) as $user ) {
+			$users[] = array( 'id' => (int) $user->ID, 'name' => $user->display_name, 'email' => $user->user_email );
+		}
+		return array(
+			'people'         => array_values( $this->sales->people() ),
+			'territories'    => $this->sales->territories(),
+			'product_groups' => SalesRepository::product_groups(),
+			'users'          => $users,
+			'has_zones'      => class_exists( '\WC_Shipping_Zones' ),
+			'outlines'       => $this->outline_url(),
+		);
+	}
+}

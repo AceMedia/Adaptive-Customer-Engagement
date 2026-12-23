@@ -1,0 +1,439 @@
+/**
+ * Sales territories: who covers which postcodes, for which products.
+ * Loaded on demand so the map library stays out of the main admin bundle.
+ */
+import { Button, CheckboxControl, Notice, SelectControl, Spinner, TextControl, TextareaControl, ToggleControl } from '@wordpress/components';
+import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
+import maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+
+const config = window.ACEAdminConfig || {};
+const TD = 'adaptive-customer-engagement';
+const BASE_STYLE = 'https://tiles.openfreemap.org/styles/positron';
+const PALETTE = [ '#1f77b4', '#e8590c', '#2f9e44', '#c2255c', '#7048e8', '#0c8599', '#f08c00', '#5c7cfa', '#74b816', '#d6336c', '#099268', '#ae3ec9', '#868e96', '#a61e4d', '#1864ab', '#5f3dc4' ];
+
+async function api( route, method = 'GET', data ) {
+	const response = await window.fetch( `${ config.root }${ config.namespace }${ route }`, {
+		method,
+		credentials: 'same-origin',
+		headers: { 'X-WP-Nonce': config.nonce, ...( data ? { 'Content-Type': 'application/json' } : {} ) },
+		body: data ? JSON.stringify( data ) : undefined,
+	} );
+	const body = await response.json().catch( () => ( {} ) );
+	if ( ! response.ok ) {
+		throw new Error( body?.message || __( 'The request failed.', TD ) );
+	}
+	return body;
+}
+
+// Mirrors TerritoryResolver::match_score so the map shows what the server will decide.
+export function matchScore( prefix, outward ) {
+	const wild = prefix.endsWith( '*' );
+	const base = prefix.replace( /\*$/, '' );
+	if ( ! base || ! outward ) {
+		return 0;
+	}
+	if ( /^[A-Z]+$/.test( base ) ) {
+		return ( outward.match( /^[A-Z]+/ ) || [ '' ] )[ 0 ] === base ? base.length * 10 : 0;
+	}
+	if ( wild ) {
+		return outward.startsWith( base ) ? base.length * 10 : 0;
+	}
+	return outward === base ? base.length * 10 + 5 : 0;
+}
+
+function owningTerritory( district, territories ) {
+	let best = null;
+	let bestScore = 0;
+	territories.forEach( ( territory ) => {
+		const score = Math.max( 0, ...territory.prefixes.map( ( prefix ) => matchScore( prefix, district ) ) );
+		if ( score > bestScore || ( score === bestScore && score > 0 && best && territory.priority > best.priority ) ) {
+			best = territory;
+			bestScore = score;
+		}
+	} );
+	return best;
+}
+
+const emptyPerson = { id: 0, name: '', user_id: 0, email: '', phone: '', product_groups: [], status: 'available', away_until: '', settings: {} };
+const emptyTerritory = { id: 0, name: '', country_code: 'GB', prefixes: [], assignments: [], enabled: 1, priority: 0 };
+
+function GroupChecks( { groups, value, onChange } ) {
+	return (
+		<div className="ace-sales__checks">
+			{ Object.entries( groups ).map( ( [ slug, label ] ) => (
+				<CheckboxControl
+					key={ slug }
+					__nextHasNoMarginBottom
+					label={ label }
+					checked={ value.includes( slug ) }
+					onChange={ ( on ) => onChange( on ? [ ...value, slug ] : value.filter( ( item ) => item !== slug ) ) }
+				/>
+			) ) }
+		</div>
+	);
+}
+
+function TerritoryMap( { outlines, territories, people, selectedId, onPick } ) {
+	const node = useRef( null );
+	const map = useRef( null );
+	const features = useRef( null );
+	const latest = useRef( {} );
+	const [ ready, setReady ] = useState( false );
+	latest.current = { onPick, territories, people };
+
+	useEffect( () => {
+		if ( ! outlines || map.current ) {
+			return undefined;
+		}
+		const instance = new maplibregl.Map( { container: node.current, style: BASE_STYLE, center: [ -2.6, 54.4 ], zoom: 5, attributionControl: false } );
+		instance.addControl( new maplibregl.NavigationControl( { showCompass: false } ), 'top-right' );
+		instance.addControl( new maplibregl.AttributionControl( { compact: true, customAttribution: __( 'Postcode outlines: Wikipedia contributors, CC BY-SA', TD ) } ) );
+		map.current = instance;
+		const popup = new maplibregl.Popup( { closeButton: false, closeOnClick: false } );
+
+		instance.on( 'load', async () => {
+			const data = await window.fetch( outlines ).then( ( response ) => response.json() );
+			features.current = data.features;
+			instance.addSource( 'districts', { type: 'geojson', data, promoteId: 'district' } );
+			instance.addLayer( { id: 'district-fill', type: 'fill', source: 'districts', paint: { 'fill-color': [ 'coalesce', [ 'get', 'colour' ], '#ced4da' ], 'fill-opacity': [ 'coalesce', [ 'get', 'opacity' ], 0.15 ] } } );
+			instance.addLayer( { id: 'district-line', type: 'line', source: 'districts', paint: { 'line-color': '#495057', 'line-width': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 1.6, 0.25 ], 'line-opacity': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 0.9, 0.35 ] } } );
+			instance.on( 'mousemove', 'district-fill', ( event ) => {
+				const props = event.features[ 0 ].properties;
+				instance.getCanvas().style.cursor = 'pointer';
+				popup.setLngLat( event.lngLat ).setHTML( `<strong>${ props.district }</strong><br>${ props.label || __( 'No territory', TD ) }` ).addTo( instance );
+			} );
+			instance.on( 'mouseleave', 'district-fill', () => {
+				instance.getCanvas().style.cursor = '';
+				popup.remove();
+			} );
+			instance.on( 'click', 'district-fill', ( event ) => {
+				const props = event.features[ 0 ].properties;
+				latest.current.onPick( props.district, props.area, event.originalEvent.shiftKey );
+			} );
+			setReady( true );
+		} );
+
+		return () => {
+			instance.remove();
+			map.current = null;
+		};
+	}, [ outlines ] );
+
+	useEffect( () => {
+		if ( ! ready || ! features.current ) {
+			return;
+		}
+		const names = Object.fromEntries( people.map( ( person ) => [ person.id, person.name ] ) );
+		const order = territories.map( ( territory ) => territory.id );
+		features.current.forEach( ( feature ) => {
+			const owner = owningTerritory( feature.properties.district, territories );
+			const who = owner ? owner.assignments.map( ( item ) => names[ item.person_id ] ).filter( Boolean ) : [];
+			feature.properties.colour = owner ? ( owner.enabled ? PALETTE[ order.indexOf( owner.id ) % PALETTE.length ] : '#343a40' ) : null;
+			feature.properties.opacity = owner ? ( who.length ? 0.6 : 0.28 ) : null;
+			feature.properties.selected = owner && owner.id === selectedId ? 1 : 0;
+			feature.properties.label = owner ? `${ owner.name }${ owner.enabled ? '' : ` (${ __( 'off', TD ) })` }<br>${ who.length ? who.join( ', ' ) : __( 'Nobody assigned', TD ) }` : '';
+		} );
+		map.current.getSource( 'districts' ).setData( { type: 'FeatureCollection', features: features.current } );
+	}, [ ready, territories, people, selectedId ] );
+
+	return <div ref={ node } className="ace-sales__map" />;
+}
+
+export default function SalesView( { active } ) {
+	const [ data, setData ] = useState( null );
+	const [ error, setError ] = useState( '' );
+	const [ notice, setNotice ] = useState( '' );
+	const [ busy, setBusy ] = useState( false );
+	const [ tab, setTab ] = useState( 'territories' );
+	const [ territory, setTerritory ] = useState( null );
+	const [ person, setPerson ] = useState( null );
+	const [ progress, setProgress ] = useState( '' );
+	const [ test, setTest ] = useState( { postcode: '', product: '', result: null } );
+
+	const run = async ( work ) => {
+		setBusy( true );
+		setError( '' );
+		try {
+			const next = await work();
+			if ( next?.people ) {
+				setData( next );
+			}
+			return next;
+		} catch ( failure ) {
+			setError( failure.message );
+			return null;
+		} finally {
+			setBusy( false );
+		}
+	};
+
+	useEffect( () => {
+		if ( active && ! data ) {
+			run( () => api( '/admin/sales' ) );
+		}
+	}, [ active ] );
+
+	const groups = data?.product_groups || {};
+	const people = data?.people || [];
+	const territories = useMemo( () => {
+		const saved = data?.territories || [];
+		// Show unsaved edits on the map straight away.
+		return territory?.id ? saved.map( ( item ) => ( item.id === territory.id ? territory : item ) ) : saved;
+	}, [ data, territory ] );
+
+	const fetchOutlines = async () => {
+		setBusy( true );
+		setError( '' );
+		try {
+			let state = { complete: false };
+			while ( ! state.complete ) {
+				state = await api( '/admin/sales/outlines', 'POST' );
+				setProgress( sprintf( /* translators: 1: done, 2: total */ __( 'Fetching postcode outlines: %1$d of %2$d areas', TD ), state.done, state.total ) );
+			}
+			setProgress( '' );
+			setData( await api( '/admin/sales' ) );
+		} catch ( failure ) {
+			setError( failure.message );
+		}
+		setBusy( false );
+	};
+
+	const pickDistrict = ( district, area, wholeArea ) => {
+		if ( ! territory ) {
+			const owner = owningTerritory( district, territories );
+			if ( owner ) {
+				setTab( 'territories' );
+				setTerritory( owner );
+			}
+			return;
+		}
+		const key = wholeArea ? area : district;
+		const has = territory.prefixes.includes( key ) || ( wholeArea && territory.prefixes.includes( `${ area }*` ) );
+		if ( ! has && ! wholeArea && owningTerritory( district, [ territory ] ) ) {
+			setNotice( sprintf( /* translators: %s: postcode district */ __( '%s is already covered by a wider prefix in this territory. Edit the prefix list to narrow it.', TD ), district ) );
+			return;
+		}
+		setNotice( '' );
+		setTerritory( { ...territory, prefixes: has ? territory.prefixes.filter( ( item ) => item !== key && item !== `${ key }*` ) : [ ...territory.prefixes, key ] } );
+	};
+
+	const saveTerritory = async () => {
+		const next = await run( () => api( territory.id ? `/admin/sales/territories/${ territory.id }` : '/admin/sales/territories', territory.id ? 'PUT' : 'POST', territory ) );
+		if ( next ) {
+			setTerritory( null );
+		}
+	};
+	const savePerson = async () => {
+		const next = await run( () => api( person.id ? `/admin/sales/people/${ person.id }` : '/admin/sales/people', person.id ? 'PUT' : 'POST', person ) );
+		if ( next ) {
+			setPerson( null );
+		}
+	};
+	const runTest = async () => {
+		const result = await run( () => api( `/admin/sales/resolve?postcode=${ encodeURIComponent( test.postcode ) }&product=${ encodeURIComponent( test.product ) }` ) );
+		setTest( { ...test, result } );
+	};
+
+	if ( ! data ) {
+		return <div className="ace-sales">{ error ? <Notice status="error" isDismissible={ false }>{ error }</Notice> : <Spinner /> }</div>;
+	}
+
+	const reasons = {
+		matched: __( 'Matched', TD ),
+		no_territory: __( 'No territory covers this postcode.', TD ),
+		area_off: __( 'This area is switched off for website leads.', TD ),
+		nobody_for_product: __( 'Nobody covering this area sells that product.', TD ),
+		nobody_available: __( 'Everyone covering this area is away or has leads switched off.', TD ),
+	};
+	const personOptions = [ { value: 0, label: __( 'Choose a salesperson', TD ) }, ...people.map( ( item ) => ( { value: item.id, label: item.name } ) ) ];
+
+	return (
+		<div className="ace-sales">
+			{ error && <Notice status="error" onRemove={ () => setError( '' ) }>{ error }</Notice> }
+			{ notice && <Notice status="warning" onRemove={ () => setNotice( '' ) }>{ notice }</Notice> }
+			<div className="ace-sales__layout">
+				<div className="ace-sales__mapwrap">
+					{ data.outlines ? (
+						<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } selectedId={ territory?.id || 0 } onPick={ pickDistrict } />
+					) : (
+						<div className="ace-sales__empty">
+							<p>{ __( 'The map needs UK postcode outlines. They are downloaded once and kept on this site.', TD ) }</p>
+							<Button variant="primary" isBusy={ busy } disabled={ busy } onClick={ fetchOutlines }>{ __( 'Download postcode outlines', TD ) }</Button>
+							{ progress && <p>{ progress }</p> }
+						</div>
+					) }
+					<p className="ace-sales__hint">
+						{ territory
+							? __( 'Click a district to add or remove it. Hold Shift to add or remove the whole postcode area.', TD )
+							: __( 'Click the map to open the territory that covers a district.', TD ) }
+					</p>
+				</div>
+
+				<div className="ace-sales__panel">
+					<div className="ace-sales__tabs">
+						{ [ [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
+							<Button key={ key } variant={ tab === key ? 'primary' : 'secondary' } onClick={ () => setTab( key ) }>{ label }</Button>
+						) ) }
+					</div>
+
+					{ tab === 'territories' && ! territory && (
+						<>
+							<ul className="ace-sales__list">
+								{ territories.map( ( item, index ) => (
+									<li key={ item.id }>
+										<button type="button" onClick={ () => setTerritory( item ) }>
+											<span className="ace-sales__swatch" style={ { background: item.enabled ? PALETTE[ index % PALETTE.length ] : '#343a40' } } />
+											<strong>{ item.name }</strong>
+											<span>
+												{ item.assignments.length
+													? item.assignments.map( ( assignment ) => people.find( ( one ) => one.id === assignment.person_id )?.name ).filter( Boolean ).join( ', ' )
+													: __( 'Nobody assigned', TD ) }
+												{ ! item.enabled && ` · ${ __( 'off', TD ) }` }
+											</span>
+										</button>
+									</li>
+								) ) }
+							</ul>
+							{ ! territories.length && <p>{ __( 'No territories yet.', TD ) }</p> }
+							<div className="ace-sales__actions">
+								<Button variant="primary" onClick={ () => setTerritory( { ...emptyTerritory } ) }>{ __( 'Add territory', TD ) }</Button>
+								{ data.has_zones && (
+									<Button variant="secondary" disabled={ busy } onClick={ () => run( () => api( '/admin/sales/seed-zones', 'POST' ) ) }>{ __( 'Import shipping zones', TD ) }</Button>
+								) }
+							</div>
+						</>
+					) }
+
+					{ tab === 'territories' && territory && (
+						<div className="ace-sales__form">
+							<TextControl __nextHasNoMarginBottom label={ __( 'Name', TD ) } value={ territory.name } onChange={ ( name ) => setTerritory( { ...territory, name } ) } />
+							<ToggleControl __nextHasNoMarginBottom label={ __( 'Takes website leads', TD ) } checked={ !! territory.enabled } onChange={ ( on ) => setTerritory( { ...territory, enabled: on ? 1 : 0 } ) } />
+							<TextareaControl
+								__nextHasNoMarginBottom
+								label={ __( 'Postcode prefixes', TD ) }
+								help={ __( 'S covers the whole S area. S6* covers S6 and S60 to S69. S6 covers that one district.', TD ) }
+								value={ territory.prefixes.join( ', ' ) }
+								onChange={ ( text ) => setTerritory( { ...territory, prefixes: text.toUpperCase().split( /[\s,;]+/ ).filter( Boolean ) } ) }
+							/>
+							<h4>{ __( 'Who covers it', TD ) }</h4>
+							{ territory.assignments.map( ( assignment, index ) => {
+								const update = ( change ) => setTerritory( { ...territory, assignments: territory.assignments.map( ( item, at ) => ( at === index ? { ...item, ...change } : item ) ) } );
+								return (
+									<div key={ index } className="ace-sales__assignment">
+										<SelectControl __nextHasNoMarginBottom label={ __( 'Salesperson', TD ) } value={ assignment.person_id } options={ personOptions } onChange={ ( id ) => update( { person_id: Number( id ) } ) } />
+										<GroupChecks groups={ groups } value={ assignment.product_groups || [] } onChange={ ( list ) => update( { product_groups: list } ) } />
+										<Button variant="link" isDestructive onClick={ () => setTerritory( { ...territory, assignments: territory.assignments.filter( ( item, at ) => at !== index ) } ) }>{ __( 'Remove', TD ) }</Button>
+									</div>
+								);
+							} ) }
+							<p className="ace-sales__hint">{ __( 'Leave the products unticked to use everything that person sells. The first available match wins, so order matters.', TD ) }</p>
+							<Button variant="secondary" onClick={ () => setTerritory( { ...territory, assignments: [ ...territory.assignments, { person_id: 0, product_groups: [] } ] } ) }>{ __( 'Add a salesperson', TD ) }</Button>
+							<div className="ace-sales__actions">
+								<Button variant="primary" isBusy={ busy } disabled={ busy || ! territory.name } onClick={ saveTerritory }>{ __( 'Save territory', TD ) }</Button>
+								<Button variant="tertiary" onClick={ () => setTerritory( null ) }>{ __( 'Cancel', TD ) }</Button>
+								{ !! territory.id && (
+									<Button variant="link" isDestructive onClick={ async () => {
+										if ( window.confirm( __( 'Delete this territory?', TD ) ) ) {
+											await run( () => api( `/admin/sales/territories/${ territory.id }`, 'DELETE' ) );
+											setTerritory( null );
+										}
+									} }>{ __( 'Delete', TD ) }</Button>
+								) }
+							</div>
+						</div>
+					) }
+
+					{ tab === 'people' && ! person && (
+						<>
+							<ul className="ace-sales__list">
+								{ people.map( ( item ) => (
+									<li key={ item.id }>
+										<button type="button" onClick={ () => setPerson( { ...emptyPerson, ...item, away_until: item.away_until || '' } ) }>
+											<strong>{ item.name }</strong>
+											<span>
+												{ item.product_groups.map( ( slug ) => groups[ slug ] || slug ).join( ', ' ) || __( 'All products', TD ) }
+												{ item.status !== 'available' && ` · ${ item.status === 'away' ? __( 'away', TD ) : __( 'leads off', TD ) }` }
+											</span>
+										</button>
+									</li>
+								) ) }
+							</ul>
+							{ ! people.length && <p>{ __( 'No salespeople yet.', TD ) }</p> }
+							<Button variant="primary" onClick={ () => setPerson( { ...emptyPerson } ) }>{ __( 'Add salesperson', TD ) }</Button>
+						</>
+					) }
+
+					{ tab === 'people' && person && (
+						<div className="ace-sales__form">
+							<SelectControl
+								__nextHasNoMarginBottom
+								label={ __( 'Website user', TD ) }
+								help={ __( 'Optional. Links the profile to their login.', TD ) }
+								value={ person.user_id || 0 }
+								options={ [ { value: 0, label: __( 'Not linked', TD ) }, ...data.users.map( ( user ) => ( { value: user.id, label: `${ user.name } (${ user.email })` } ) ) ] }
+								onChange={ ( id ) => {
+									const user = data.users.find( ( one ) => one.id === Number( id ) );
+									setPerson( { ...person, user_id: Number( id ), name: person.name || user?.name || '', email: person.email || user?.email || '' } );
+								} }
+							/>
+							<TextControl __nextHasNoMarginBottom label={ __( 'Name', TD ) } value={ person.name } onChange={ ( name ) => setPerson( { ...person, name } ) } />
+							<TextControl __nextHasNoMarginBottom type="email" label={ __( 'Email', TD ) } value={ person.email || '' } onChange={ ( email ) => setPerson( { ...person, email } ) } />
+							<TextControl __nextHasNoMarginBottom label={ __( 'Phone', TD ) } value={ person.phone || '' } onChange={ ( phone ) => setPerson( { ...person, phone } ) } />
+							<h4>{ __( 'Sells', TD ) }</h4>
+							<GroupChecks groups={ groups } value={ person.product_groups } onChange={ ( list ) => setPerson( { ...person, product_groups: list } ) } />
+							<SelectControl
+								__nextHasNoMarginBottom
+								label={ __( 'Availability', TD ) }
+								value={ person.status }
+								options={ [ { value: 'available', label: __( 'Available', TD ) }, { value: 'away', label: __( 'Away or on holiday', TD ) }, { value: 'off', label: __( 'Does not take website leads', TD ) } ] }
+								onChange={ ( status ) => setPerson( { ...person, status } ) }
+							/>
+							{ person.status === 'away' && (
+								<TextControl __nextHasNoMarginBottom type="date" label={ __( 'Away until (last day off)', TD ) } value={ person.away_until || '' } onChange={ ( away ) => setPerson( { ...person, away_until: away } ) } />
+							) }
+							<h4>{ __( 'What counts as a hot lead for them', TD ) }</h4>
+							<TextControl __nextHasNoMarginBottom type="number" min="0" label={ __( 'Items in basket, at least', TD ) } help={ __( '0 uses the site default.', TD ) } value={ person.settings?.hot_min_items || 0 } onChange={ ( value ) => setPerson( { ...person, settings: { ...person.settings, hot_min_items: Number( value ) } } ) } />
+							<TextControl __nextHasNoMarginBottom type="number" min="0" label={ __( 'Basket value, at least', TD ) } help={ __( '0 uses the site default.', TD ) } value={ person.settings?.hot_min_total || 0 } onChange={ ( value ) => setPerson( { ...person, settings: { ...person.settings, hot_min_total: Number( value ) } } ) } />
+							<SelectControl
+								__nextHasNoMarginBottom
+								label={ __( 'How to tell them', TD ) }
+								value={ person.settings?.notify || '' }
+								options={ [ { value: '', label: __( 'Site default', TD ) }, { value: 'immediate', label: __( 'Email hot leads straight away, plus the digest', TD ) }, { value: 'digest', label: __( 'Digest only', TD ) }, { value: 'none', label: __( 'No emails', TD ) } ] }
+								onChange={ ( value ) => setPerson( { ...person, settings: { ...person.settings, notify: value } } ) }
+							/>
+							<div className="ace-sales__actions">
+								<Button variant="primary" isBusy={ busy } disabled={ busy || ! person.name } onClick={ savePerson }>{ __( 'Save salesperson', TD ) }</Button>
+								<Button variant="tertiary" onClick={ () => setPerson( null ) }>{ __( 'Cancel', TD ) }</Button>
+								{ !! person.id && (
+									<Button variant="link" isDestructive onClick={ async () => {
+										if ( window.confirm( __( 'Delete this salesperson and take them off every territory?', TD ) ) ) {
+											await run( () => api( `/admin/sales/people/${ person.id }`, 'DELETE' ) );
+											setPerson( null );
+										}
+									} }>{ __( 'Delete', TD ) }</Button>
+								) }
+							</div>
+						</div>
+					) }
+
+					{ tab === 'test' && (
+						<div className="ace-sales__form">
+							<TextControl __nextHasNoMarginBottom label={ __( 'Postcode', TD ) } value={ test.postcode } onChange={ ( postcode ) => setTest( { ...test, postcode } ) } />
+							<SelectControl __nextHasNoMarginBottom label={ __( 'Product', TD ) } value={ test.product } options={ [ { value: '', label: __( 'Any', TD ) }, ...Object.entries( groups ).map( ( [ value, label ] ) => ( { value, label } ) ) ] } onChange={ ( product ) => setTest( { ...test, product } ) } />
+							<Button variant="primary" disabled={ busy || ! test.postcode } onClick={ runTest }>{ __( 'Who gets this lead?', TD ) }</Button>
+							{ test.result && (
+								<Notice status={ test.result.person ? 'success' : 'warning' } isDismissible={ false }>
+									{ test.result.person
+										? `${ test.result.person.name } · ${ test.result.territory?.name }${ test.result.fallback ? ` · ${ __( 'cover for someone unavailable', TD ) }` : '' }`
+										: reasons[ test.result.reason ] || test.result.reason }
+								</Notice>
+							) }
+						</div>
+					) }
+				</div>
+			</div>
+		</div>
+	);
+}

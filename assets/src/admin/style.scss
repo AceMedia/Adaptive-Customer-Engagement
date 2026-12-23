@@ -1462,3 +1462,23 @@
 		max-width: 100%;
 	}
 }
+
+// Sales territories.
+.ace-sales {
+	&__layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+	&__map { height: 680px; border: 1px solid #dcdcde; border-radius: 8px; overflow: hidden; }
+	&__empty { min-height: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; border: 1px dashed #c3c4c7; border-radius: 8px; padding: 24px; text-align: center; }
+	&__hint { color: #646970; font-size: 12px; margin: 8px 0 0; }
+	&__panel { background: #fff; border: 1px solid #dcdcde; border-radius: 8px; padding: 16px; max-height: 720px; overflow-y: auto; }
+	&__tabs, &__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+	&__tabs { margin-bottom: 16px; }
+	&__actions { margin-top: 16px; }
+	&__form { display: grid; gap: 14px; h4 { margin: 4px 0 0; } }
+	&__checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+	&__assignment { display: grid; gap: 8px; padding: 12px; background: #f6f7f7; border-radius: 6px; }
+	&__list { margin: 0; li { margin: 0; border-bottom: 1px solid #f0f0f1; }
+		button { display: grid; grid-template-columns: 14px 1fr; gap: 2px 10px; width: 100%; padding: 10px 4px; background: none; border: 0; text-align: left; cursor: pointer; &:hover { background: #f6f7f7; } }
+		strong { grid-column: 2; } span:not(.ace-sales__swatch) { grid-column: 2; color: #646970; font-size: 12px; } }
+	&__swatch { grid-row: 1 / span 2; width: 14px; height: 14px; border-radius: 3px; align-self: center; }
+	@media (max-width: 1100px) { &__layout { grid-template-columns: 1fr; } }
+}

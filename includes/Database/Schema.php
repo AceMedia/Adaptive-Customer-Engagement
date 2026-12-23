@@ -10,7 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Database;
 defined( 'ABSPATH' ) || exit;
 
 final class Schema {
-	public const SCHEMA_VERSION        = '0.1.16';
+	public const SCHEMA_VERSION        = '0.1.17';
 	public const SCHEMA_VERSION_OPTION = 'ace_schema_version';
 
 	/**
@@ -341,6 +341,41 @@ final class Schema {
 			KEY event_created (event, created_at)
 		) {$collate};";
 
+		// Salespeople and the areas they cover, for routing leads by postcode and product.
+		$tables[] = 'CREATE TABLE ' . self::table_name( 'sales_people' ) . " (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			user_id BIGINT UNSIGNED NULL,
+			name VARCHAR(150) NOT NULL,
+			email VARCHAR(190) NULL,
+			phone VARCHAR(50) NULL,
+			product_groups TEXT NULL,
+			status VARCHAR(16) NOT NULL DEFAULT 'available',
+			away_until DATE NULL,
+			settings TEXT NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY user_id (user_id)
+		) {$collate};";
+
+		$tables[] = 'CREATE TABLE ' . self::table_name( 'sales_territories' ) . " (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			name VARCHAR(150) NOT NULL,
+			country_code VARCHAR(2) NOT NULL DEFAULT 'GB',
+			prefixes LONGTEXT NULL,
+			geometry LONGTEXT NULL,
+			assignments TEXT NULL,
+			priority INT NOT NULL DEFAULT 0,
+			enabled TINYINT(1) NOT NULL DEFAULT 1,
+			source VARCHAR(32) NOT NULL DEFAULT 'manual',
+			source_ref VARCHAR(100) NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY country_code (country_code),
+			KEY source_ref (source, source_ref)
+		) {$collate};";
+
 		$tables[] = 'CREATE TABLE ' . self::table_name( 'form_submissions' ) . " (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			session_id BIGINT UNSIGNED NULL,
@@ -486,6 +521,8 @@ final class Schema {
 			self::table_name( 'form_submissions' ),
 			self::table_name( 'basket_recovery' ),
 			self::table_name( 'basket_events' ),
+			self::table_name( 'sales_people' ),
+			self::table_name( 'sales_territories' ),
 		);
 	}
 

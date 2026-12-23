@@ -19,7 +19,7 @@ final class Menu {
 	 * Pages that change configuration, kept to administrators. Everything else is
 	 * reporting and chat, which shop managers can see.
 	 */
-	private const ADMIN_ONLY_PAGES = array( 'numbers', 'enrichment', 'amazon-connect', 'ai-agent', 'privacy', 'settings' );
+	private const ADMIN_ONLY_PAGES = array( 'sales', 'numbers', 'enrichment', 'amazon-connect', 'ai-agent', 'privacy', 'settings' );
 
 	/**
 	 * Registered page hooks.
@@ -52,6 +52,7 @@ final class Menu {
 			'commerce'       => __( 'WooCommerce', 'adaptive-customer-engagement' ),
 			'calls'          => __( 'Calls', 'adaptive-customer-engagement' ),
 			'forms'          => __( 'Forms', 'adaptive-customer-engagement' ),
+			'sales'          => __( 'Sales Territories', 'adaptive-customer-engagement' ),
 			'numbers'        => __( 'Phone Numbers', 'adaptive-customer-engagement' ),
 			'enrichment'     => __( 'Enrichment', 'adaptive-customer-engagement' ),
 			'amazon-connect' => __( 'Amazon Connect', 'adaptive-customer-engagement' ),
