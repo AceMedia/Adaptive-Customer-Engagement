@@ -237,10 +237,16 @@ final class RepWorkspace {
 		$status = sanitize_key( $_POST['status'] ?? '' );
 		check_admin_referer( 'ace_rep_lead_' . $id );
 		$person = $this->person_for_user( get_current_user_id() );
-		if ( $person && in_array( $status, array( 'new', 'contacted', 'closed' ), true ) ) {
-			$now = current_time( 'mysql', true );
-			// The person_id in the WHERE is what stops anyone changing a lead that is not theirs.
-			$wpdb->update( Schema::table_name( 'sales_leads' ), array( 'status' => $status, 'contacted_at' => 'new' === $status ? null : $now, 'updated_at' => $now ), array( 'id' => $id, 'person_id' => (int) $person['id'] ) );
+		$table  = Schema::table_name( 'sales_leads' );
+		// Checking the owner here is what stops anyone changing a lead that is not theirs.
+		if ( $person && $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE id = %d AND person_id = %d", $id, (int) $person['id'] ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$now     = current_time( 'mysql', true );
+			$outcome = in_array( $status, array( 'won', 'lost' ), true ) ? $status : null;
+			$status  = $outcome ? 'closed' : $status;
+			if ( in_array( $status, array( 'new', 'contacted', 'closed' ), true ) ) {
+				$wpdb->update( $table, array( 'status' => $status, 'outcome' => $outcome, 'contacted_at' => 'new' === $status ? null : $now, 'updated_at' => $now ), array( 'id' => $id ) );
+			}
+			LeadRouter::add_note( $id, wp_unslash( (string) ( $_POST['note'] ?? '' ) ), get_current_user_id() );
 		}
 		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG ) );
 		exit;
@@ -321,13 +327,19 @@ final class RepWorkspace {
 								<?php if ( $row['contact_email'] ) : ?><br /><a href="mailto:<?php echo esc_attr( $row['contact_email'] ); ?>"><?php echo esc_html( $row['contact_email'] ); ?></a><?php endif; ?>
 								<?php if ( $row['contact_phone'] ) : ?><br /><a href="tel:<?php echo esc_attr( $row['contact_phone'] ); ?>"><?php echo esc_html( $row['contact_phone'] ); ?></a><?php endif; ?></td>
 							<td><?php echo esc_html( $label( $row ) ); ?><?php echo $row['item_count'] ? '<br />' . esc_html( sprintf( /* translators: 1: item count, 2: total */ __( '%1$d items, £%2$s', 'adaptive-customer-engagement' ), $row['item_count'], number_format_i18n( (float) $row['order_total'], 2 ) ) ) : ''; ?></td>
-							<td><?php echo esc_html( wp_trim_words( (string) $row['summary'], 40 ) ); ?></td>
+							<td><?php echo esc_html( wp_trim_words( (string) $row['summary'], 40 ) ); ?>
+								<?php foreach ( LeadRouter::notes( $row ) as $note ) : ?>
+									<br /><em><?php echo esc_html( $when( $note['at'] ) . ( $note['by'] ? ', ' . $note['by'] : '' ) ); ?>:</em> <?php echo esc_html( $note['text'] ); ?>
+								<?php endforeach; ?></td>
 							<td>
 								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 									<input type="hidden" name="action" value="ace_rep_lead" /><input type="hidden" name="lead" value="<?php echo (int) $row['id']; ?>" />
 									<?php wp_nonce_field( 'ace_rep_lead_' . (int) $row['id'] ); ?>
 									<?php if ( 'new' === $row['status'] ) : ?><button class="button button-primary" name="status" value="contacted"><?php esc_html_e( 'Mark contacted', 'adaptive-customer-engagement' ); ?></button><?php endif; ?>
-									<button class="button" name="status" value="closed"><?php esc_html_e( 'Close', 'adaptive-customer-engagement' ); ?></button>
+									<button class="button" name="status" value="won"><?php esc_html_e( 'Won', 'adaptive-customer-engagement' ); ?></button>
+									<button class="button" name="status" value="lost"><?php esc_html_e( 'Lost', 'adaptive-customer-engagement' ); ?></button>
+									<p><textarea name="note" rows="2" class="large-text" placeholder="<?php esc_attr_e( 'Add a note', 'adaptive-customer-engagement' ); ?>"></textarea>
+									<button class="button" name="status" value="note"><?php esc_html_e( 'Save note', 'adaptive-customer-engagement' ); ?></button></p>
 								</form>
 							</td>
 						</tr>

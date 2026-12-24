@@ -150,10 +150,31 @@ final class SalesController {
 			$where[]  = absint( $request['person'] ) ? 'person_id = %d' : 'person_id IS NULL AND %d = 0';
 			$values[] = absint( $request['person'] );
 		}
+		if ( in_array( $request['outcome'], array( 'won', 'lost' ), true ) ) {
+			$where[]  = 'outcome = %s';
+			$values[] = $request['outcome'];
+		}
+		foreach ( array( 'group' => 'product_group', 'brand' => 'brand' ) as $param => $column ) {
+			if ( '' !== (string) $request[ $param ] ) {
+				$where[]  = "{$column} = %s";
+				$values[] = sanitize_key( $request[ $param ] );
+			}
+		}
+		if ( absint( $request['territory'] ) ) {
+			$where[]  = 'territory_id = %d';
+			$values[] = absint( $request['territory'] );
+		}
+		$search = trim( sanitize_text_field( (string) $request['search'] ) );
+		if ( '' !== $search ) {
+			$like    = '%' . $wpdb->esc_like( $search ) . '%';
+			$where[] = '( contact_company LIKE %s OR contact_name LIKE %s OR contact_email LIKE %s OR postcode LIKE %s )';
+			array_push( $values, $like, $like, $like, $like );
+		}
 		$values[] = 200;
-		$rows     = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE " . implode( ' AND ', $where ) . ' ORDER BY created_at DESC LIMIT %d', $values ), ARRAY_A ) ?: array();
+		$rows     = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE " . implode( ' AND ', $where ) . " ORDER BY status = 'new' DESC, kind = 'hot' DESC, created_at DESC LIMIT %d", $values ), ARRAY_A ) ?: array();
 		foreach ( $rows as &$row ) {
 			$row['reasons']   = json_decode( (string) $row['reasons'], true ) ?: array();
+			$row['notes']     = LeadRouter::notes( $row );
 			$row['order_url'] = $row['order_id'] ? admin_url( 'post.php?action=edit&post=' . (int) $row['order_id'] ) : '';
 		}
 		$counts = $wpdb->get_results( "SELECT person_id, COUNT(*) AS leads, SUM(website_introduction) AS introductions, SUM(status = 'new') AS waiting FROM {$table} GROUP BY person_id", ARRAY_A ) ?: array();
@@ -168,6 +189,13 @@ final class SalesController {
 			$change['status']       = $data['status'];
 			$change['contacted_at'] = 'new' === $data['status'] ? null : $change['updated_at'];
 		}
+		if ( in_array( $data['outcome'] ?? '', array( 'won', 'lost' ), true ) ) {
+			$change['status']       = 'closed';
+			$change['outcome']      = $data['outcome'];
+			$change['contacted_at'] = $change['updated_at'];
+		} elseif ( isset( $change['status'] ) && 'closed' !== $change['status'] ) {
+			$change['outcome'] = null;
+		}
 		if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', absint( $request['id'] ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			return new WP_Error( 'ace_sales_lead_missing', __( 'That lead no longer exists.', 'adaptive-customer-engagement' ), array( 'status' => 404 ) );
 		}
@@ -179,6 +207,9 @@ final class SalesController {
 			$change['route_reason'] = 'reassigned';
 		}
 		$wpdb->update( Schema::table_name( 'sales_leads' ), $change, array( 'id' => absint( $request['id'] ) ) );
+		if ( '' !== trim( (string) ( $data['note'] ?? '' ) ) ) {
+			LeadRouter::add_note( absint( $request['id'] ), (string) $data['note'], get_current_user_id() );
+		}
 		return $this->leads( new WP_REST_Request( 'GET' ) );
 	}
 

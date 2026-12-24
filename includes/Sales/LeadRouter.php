@@ -440,4 +440,32 @@ final class LeadRouter {
 		$result = apply_filters( 'ace_sales_lead_mail', null, $args );
 		return null === $result ? (bool) wp_mail( $to, $subject, $body ) : (bool) $result;
 	}
+
+	/**
+	 * Notes kept on a lead, oldest first.
+	 *
+	 * @param array<string,mixed> $row Lead row.
+	 * @return array<int,array{at:string,by:string,text:string}>
+	 */
+	public static function notes( array $row ): array {
+		$notes = json_decode( (string) ( $row['notes'] ?? '' ), true );
+		return is_array( $notes ) ? array_values( $notes ) : array();
+	}
+
+	public static function add_note( int $lead_id, string $text, int $user_id ): void {
+		global $wpdb;
+		$text = trim( sanitize_textarea_field( $text ) );
+		if ( '' === $text ) {
+			return;
+		}
+		$table   = Schema::table_name( 'sales_leads' );
+		$notes   = self::notes( array( 'notes' => $wpdb->get_var( $wpdb->prepare( "SELECT notes FROM {$table} WHERE id = %d", $lead_id ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$user    = get_userdata( $user_id );
+		$notes[] = array(
+			'at'   => current_time( 'mysql', true ),
+			'by'   => $user ? $user->display_name : '',
+			'text' => mb_substr( $text, 0, 2000 ),
+		);
+		$wpdb->update( $table, array( 'notes' => wp_json_encode( $notes ), 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => $lead_id ) );
+	}
 }

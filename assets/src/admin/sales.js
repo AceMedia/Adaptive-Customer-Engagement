@@ -4,7 +4,7 @@
  */
 import { Button, CheckboxControl, Notice, SelectControl, Spinner, TextControl, TextareaControl, ToggleControl } from '@wordpress/components';
 import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { withRoughAreas } from './rough-areas';
@@ -419,51 +419,99 @@ function CataloguePanel( { catalogue, shopBrands, busy, onSave } ) {
 	);
 }
 
-function LeadsPanel( { people, groups, brands, defaults, onSaveDefaults, busy } ) {
+const NO_FILTERS = { status: 'new', kind: '', person: '', group: '', brand: '', territory: '', search: '' };
+
+function LeadsPanel( { people, groups, brands, territories = [], defaults, onSaveDefaults, busy } ) {
 	const [ state, setState ] = useState( null );
-	const [ filter, setFilter ] = useState( 'new' );
+	const [ filters, setFilters ] = useState( NO_FILTERS );
+	const [ open, setOpen ] = useState( 0 );
+	const [ note, setNote ] = useState( '' );
 	const [ form, setForm ] = useState( defaults );
 	const [ showDefaults, setShowDefaults ] = useState( false );
 	const [ failed, setFailed ] = useState( '' );
-	const load = ( status = filter ) => api( `/admin/sales/leads${ status ? `?status=${ status }` : '' }` ).then( ( next ) => { setFailed( '' ); setState( next ); } ).catch( ( failure ) => { setFailed( failure.message || __( 'The leads could not be loaded.', TD ) ); setState( ( had ) => had || { leads: [], counts: [] } ); } );
+	const query = Object.entries( filters ).filter( ( [ , value ] ) => value !== '' ).map( ( [ key, value ] ) => ( [ 'won', 'lost' ].includes( value ) && key === 'status' ? `outcome=${ value }` : `${ key }=${ encodeURIComponent( value ) }` ) ).join( '&' );
+	const load = () => api( `/admin/sales/leads${ query ? `?${ query }` : '' }` ).then( ( next ) => { setFailed( '' ); setState( next ); } ).catch( ( failure ) => { setFailed( failure.message || __( 'The leads could not be loaded.', TD ) ); setState( ( had ) => had || { leads: [], counts: [] } ); } );
 	useEffect( () => {
-		load();
-	}, [ filter ] );
+		// Wait for a pause in typing before searching.
+		const timer = setTimeout( load, filters.search ? 300 : 0 );
+		return () => clearTimeout( timer );
+	}, [ query ] );
+	const set = ( key ) => ( value ) => setFilters( { ...filters, [ key ]: value } );
 	const update = async ( id, change ) => {
 		await api( `/admin/sales/leads/${ id }`, 'PUT', change ).catch( ( failure ) => setFailed( failure.message ) );
 		load();
 	};
 	const names = Object.fromEntries( people.map( ( one ) => [ one.id, one.name ] ) );
+	const pick = ( map, any ) => [ { value: '', label: any }, ...Object.entries( map ).map( ( [ value, label ] ) => ( { value, label } ) ) ];
+	const statusLabel = ( lead ) => {
+		if ( lead.outcome === 'won' ) {
+			return __( 'Won', TD );
+		}
+		if ( lead.outcome === 'lost' ) {
+			return __( 'Lost', TD );
+		}
+		return { new: __( 'Waiting', TD ), contacted: __( 'Contacted', TD ), closed: __( 'Closed', TD ) }[ lead.status ] || lead.status;
+	};
+	const when = ( utc ) => new Date( `${ utc.replace( ' ', 'T' ) }Z` ).toLocaleString( undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } );
 	if ( ! state ) {
 		return <Spinner />;
 	}
+	const filtered = JSON.stringify( filters ) !== JSON.stringify( NO_FILTERS );
 	return (
 		<div className="ace-sales__form">
-			<SelectControl __nextHasNoMarginBottom label={ __( 'Show', TD ) } value={ filter } options={ [ { value: 'new', label: __( 'Waiting for a reply', TD ) }, { value: 'contacted', label: __( 'Contacted', TD ) }, { value: 'closed', label: __( 'Closed', TD ) }, { value: '', label: __( 'All', TD ) } ] } onChange={ setFilter } />
+			<div className="ace-sales__filters">
+				<TextControl __nextHasNoMarginBottom type="search" className="ace-sales__search" label={ __( 'Search', TD ) } placeholder={ __( 'Company, name, email or postcode', TD ) } value={ filters.search } onChange={ set( 'search' ) } />
+				<SelectControl __nextHasNoMarginBottom label={ __( 'Status', TD ) } value={ filters.status } options={ [ { value: 'new', label: __( 'Waiting for a reply', TD ) }, { value: 'contacted', label: __( 'Contacted', TD ) }, { value: 'won', label: __( 'Won', TD ) }, { value: 'lost', label: __( 'Lost', TD ) }, { value: 'closed', label: __( 'All closed', TD ) }, { value: '', label: __( 'All', TD ) } ] } onChange={ set( 'status' ) } />
+				<SelectControl __nextHasNoMarginBottom label={ __( 'Hot or warm', TD ) } value={ filters.kind } options={ [ { value: '', label: __( 'Both', TD ) }, { value: 'hot', label: __( 'Hot', TD ) }, { value: 'warm', label: __( 'Warm', TD ) } ] } onChange={ set( 'kind' ) } />
+				<SelectControl __nextHasNoMarginBottom label={ __( 'Salesperson', TD ) } value={ filters.person } options={ [ { value: '', label: __( 'Anyone', TD ) }, { value: '0', label: __( 'Nobody yet', TD ) }, ...people.map( ( one ) => ( { value: String( one.id ), label: one.name } ) ) ] } onChange={ set( 'person' ) } />
+				<SelectControl __nextHasNoMarginBottom label={ __( 'Area', TD ) } value={ filters.territory } options={ [ { value: '', label: __( 'Any area', TD ) }, ...territories.map( ( one ) => ( { value: String( one.id ), label: one.name } ) ) ] } onChange={ set( 'territory' ) } />
+				{ Object.keys( groups ).length > 0 && <SelectControl __nextHasNoMarginBottom label={ __( 'Product type', TD ) } value={ filters.group } options={ pick( groups, __( 'Any type', TD ) ) } onChange={ set( 'group' ) } /> }
+				{ Object.keys( brands ).length > 0 && <SelectControl __nextHasNoMarginBottom label={ __( 'Brand', TD ) } value={ filters.brand } options={ pick( brands, __( 'Any brand', TD ) ) } onChange={ set( 'brand' ) } /> }
+			</div>
+			<p className="ace-sales__hint">
+				{ sprintf( /* translators: %d: number of leads */ _n( '%d lead shown', '%d leads shown', state.leads.length, TD ), state.leads.length ) }
+				{ filtered && <> · <Button variant="link" onClick={ () => setFilters( NO_FILTERS ) }>{ __( 'Clear filters', TD ) }</Button></> }
+			</p>
 			{ failed && <Notice status="error" isDismissible={ false }>{ failed }</Notice> }
-			{ ! failed && ! state.leads.length && <p>{ __( 'No leads here yet.', TD ) }</p> }
+			{ ! failed && ! state.leads.length && <p>{ __( 'No leads match.', TD ) }</p> }
 			{ state.leads.map( ( lead ) => (
-				<div key={ lead.id } className={ `ace-sales__lead is-${ lead.kind }` }>
-					<strong>
-						<span className="ace-sales__badge">{ lead.kind === 'hot' ? __( 'Hot', TD ) : __( 'Warm', TD ) }</span>
-						{ lead.contact_company || lead.contact_name || lead.postcode || __( 'Unknown', TD ) }
-					</strong>
-					<span>{ [ lead.contact_name, lead.contact_email, lead.contact_phone ].filter( Boolean ).join( ' · ' ) }</span>
-					<span>{ [ lead.postcode, groups[ lead.product_group ], brands[ lead.brand ], lead.item_count > 0 && sprintf( /* translators: %d: items */ __( '%d items', TD ), lead.item_count ), Number( lead.order_total ) > 0 && Number( lead.order_total ).toLocaleString( undefined, { style: 'currency', currency: 'GBP' } ) ].filter( Boolean ).join( ' · ' ) }</span>
-					{ lead.summary && <span>{ lead.summary }</span> }
-					<span>{ lead.reasons.map( ( reason ) => REASONS[ reason ] || reason ).join( ', ' ) }{ Number( lead.website_introduction ) ? ` · ${ __( 'Website introduction', TD ) }` : '' }{ Number( lead.existing_client ) ? ` · ${ __( 'Existing customer', TD ) }` : '' }</span>
-					<SelectControl
-						__nextHasNoMarginBottom
-						label={ __( 'Salesperson', TD ) }
-						value={ lead.person_id || 0 }
-						options={ [ { value: 0, label: __( 'Nobody yet', TD ) }, ...people.map( ( one ) => ( { value: one.id, label: one.name } ) ) ] }
-						onChange={ ( id ) => update( lead.id, { person_id: Number( id ) } ) }
-					/>
-					<div className="ace-sales__actions">
-						{ lead.status === 'new' && <Button variant="primary" onClick={ () => update( lead.id, { status: 'contacted' } ) }>{ __( 'Mark contacted', TD ) }</Button> }
-						{ lead.status !== 'closed' && <Button variant="secondary" onClick={ () => update( lead.id, { status: 'closed' } ) }>{ __( 'Close', TD ) }</Button> }
-						{ lead.order_url && <Button variant="link" href={ lead.order_url }>{ __( 'Open order', TD ) }</Button> }
-					</div>
+				<div key={ lead.id } className={ `ace-sales__lead is-${ lead.kind }${ open === lead.id ? ' is-open' : '' }` }>
+					<button type="button" className="ace-sales__leadhead" aria-expanded={ open === lead.id } onClick={ () => { setOpen( open === lead.id ? 0 : lead.id ); setNote( '' ); } }>
+						<strong>
+							<span className="ace-sales__badge">{ lead.kind === 'hot' ? __( 'Hot', TD ) : __( 'Warm', TD ) }</span>
+							{ lead.contact_company || lead.contact_name || lead.postcode || __( 'Unknown', TD ) }
+						</strong>
+						<span>{ [ when( lead.created_at ), statusLabel( lead ), names[ lead.person_id ] || __( 'Nobody yet', TD ), lead.postcode, groups[ lead.product_group ], brands[ lead.brand ], lead.notes.length > 0 && sprintf( /* translators: %d: notes */ _n( '%d note', '%d notes', lead.notes.length, TD ), lead.notes.length ) ].filter( Boolean ).join( ' · ' ) }</span>
+					</button>
+					{ open === lead.id && (
+						<>
+							<span>{ [ lead.contact_name, lead.contact_email, lead.contact_phone ].filter( Boolean ).join( ' · ' ) }</span>
+							<span>{ [ lead.item_count > 0 && sprintf( /* translators: %d: items */ __( '%d items', TD ), lead.item_count ), Number( lead.order_total ) > 0 && Number( lead.order_total ).toLocaleString( undefined, { style: 'currency', currency: 'GBP' } ) ].filter( Boolean ).join( ' · ' ) }</span>
+							{ lead.summary && <span>{ lead.summary }</span> }
+							<span>{ lead.reasons.map( ( reason ) => REASONS[ reason ] || reason ).join( ', ' ) }{ Number( lead.website_introduction ) ? ` · ${ __( 'Website introduction', TD ) }` : '' }{ Number( lead.existing_client ) ? ` · ${ __( 'Existing customer', TD ) }` : '' }</span>
+							<SelectControl
+								__nextHasNoMarginBottom
+								label={ __( 'Salesperson', TD ) }
+								value={ lead.person_id || 0 }
+								options={ [ { value: 0, label: __( 'Nobody yet', TD ) }, ...people.map( ( one ) => ( { value: one.id, label: one.name } ) ) ] }
+								onChange={ ( id ) => update( lead.id, { person_id: Number( id ) } ) }
+							/>
+							{ lead.notes.length > 0 && (
+								<ul className="ace-sales__notes">
+									{ lead.notes.map( ( one, index ) => <li key={ index }><em>{ when( one.at ) }{ one.by ? `, ${ one.by }` : '' }</em> { one.text }</li> ) }
+								</ul>
+							) }
+							<TextareaControl __nextHasNoMarginBottom rows={ 2 } label={ __( 'Add a note', TD ) } value={ note } onChange={ setNote } />
+							<div className="ace-sales__actions">
+								<Button variant="secondary" disabled={ ! note.trim() } onClick={ () => update( lead.id, { note } ).then( () => setNote( '' ) ) }>{ __( 'Save note', TD ) }</Button>
+								{ lead.status === 'new' && <Button variant="primary" onClick={ () => update( lead.id, { status: 'contacted', note } ).then( () => setNote( '' ) ) }>{ __( 'Mark contacted', TD ) }</Button> }
+								{ lead.outcome !== 'won' && <Button variant="secondary" onClick={ () => update( lead.id, { outcome: 'won', note } ).then( () => setNote( '' ) ) }>{ __( 'Won', TD ) }</Button> }
+								{ lead.outcome !== 'lost' && <Button variant="secondary" onClick={ () => update( lead.id, { outcome: 'lost', note } ).then( () => setNote( '' ) ) }>{ __( 'Lost', TD ) }</Button> }
+								{ lead.status === 'closed' && <Button variant="tertiary" onClick={ () => update( lead.id, { status: 'contacted' } ) }>{ __( 'Reopen', TD ) }</Button> }
+								{ lead.order_url && <Button variant="link" href={ lead.order_url }>{ __( 'Open order', TD ) }</Button> }
+							</div>
+						</>
+					) }
 				</div>
 			) ) }
 			{ !! state.counts.length && (
@@ -923,7 +971,7 @@ export default function SalesView( { active } ) {
 					) }
 
 					{ tab === 'leads' && (
-						<LeadsPanel people={ people } groups={ groups } brands={ brands } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
+						<LeadsPanel people={ people } groups={ groups } brands={ brands } territories={ territories } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
 					) }
 
 					{ tab === 'catalogue' && (
