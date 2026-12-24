@@ -674,6 +674,11 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 					{ state.counts.map( ( row ) => `${ names[ row.person_id ] || __( 'Unassigned', TD ) }: ${ row.leads } ${ __( 'leads', TD ) }, ${ row.introductions } ${ __( 'website introductions', TD ) }` ).join( ' · ' ) }
 				</p>
 			) }
+			{ ! people.length && ! Number( defaults?.collect_unassigned ) && (
+				<Notice status="warning" isDismissible={ false }>
+					{ __( 'No leads are being collected, because there are no salespeople yet. Add one, or switch on collecting under Lead settings.', TD ) }
+				</Notice>
+			) }
 			{ ! defaults?.unassigned_email && (
 				<Notice status="warning" isDismissible={ false }>
 					{ __( 'Leads that nobody covers are not emailed to anyone, straight away or in the daily digest. Add an address under Lead settings.', TD ) }
@@ -688,6 +693,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 					<SelectControl __nextHasNoMarginBottom label={ __( 'A visit becomes a lead when the company match is at least', TD ) } value={ form.visit_min_certainty || 'likely' } options={ [ { value: 'confirmed', label: __( 'Confirmed', TD ) }, { value: 'likely', label: __( 'Likely', TD ) }, { value: 'weak', label: __( 'Weak', TD ) } ] } onChange={ ( value ) => setForm( { ...form, visit_min_certainty: value } ) } />
 					<ToggleControl __nextHasNoMarginBottom label={ __( 'Keep weaker matches in the inbox to check, without alerting anyone', TD ) } checked={ !! Number( form.visit_review ?? 1 ) } onChange={ ( on ) => setForm( { ...form, visit_review: on ? 1 : 0 } ) } />
 					<TextControl __nextHasNoMarginBottom type="number" min="0" max="23" label={ __( 'Send the digest at this hour (0 to 23)', TD ) } value={ form.digest_hour } onChange={ ( value ) => setForm( { ...form, digest_hour: Number( value ) } ) } />
+					<ToggleControl __nextHasNoMarginBottom label={ __( 'Collect leads before any salespeople are set up', TD ) } help={ __( 'Enquiries, large orders and repeat visits wait in this inbox with nobody assigned, ready to be handed out later.', TD ) } checked={ !! Number( form.collect_unassigned ) } onChange={ ( on ) => setForm( { ...form, collect_unassigned: on ? 1 : 0 } ) } />
 					<TextControl __nextHasNoMarginBottom type="email" label={ __( 'Send leads nobody covers to', TD ) } value={ form.unassigned_email } onChange={ ( value ) => setForm( { ...form, unassigned_email: value } ) } />
 					<h3>{ __( 'Reminders', TD ) }</h3>
 					<p className="ace-sales__hint">{ __( 'A lead still waiting for a reply is chased by email, on working days between 8am and 6pm. 0 switches a step off.', TD ) }</p>

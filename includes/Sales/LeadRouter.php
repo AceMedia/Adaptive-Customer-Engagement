@@ -40,6 +40,11 @@ final class LeadRouter {
 		return LeadClassifier::thresholds( is_array( $saved ) ? $saved : array() );
 	}
 
+	/** Whether this site raises leads: it has salespeople, or is set to keep leads for an administrator to hand out. */
+	public static function is_collecting( SalesRepository $sales ): bool {
+		return ! empty( self::defaults()['collect_unassigned'] ) || (bool) $sales->people();
+	}
+
 	public static function save_defaults( array $data ): array {
 		$notify = (string) ( $data['notify'] ?? '' );
 		update_option(
@@ -57,6 +62,7 @@ final class LeadRouter {
 				'remind_weekends'   => empty( $data['remind_weekends'] ) ? 0 : 1,
 				'weekly_report'     => empty( $data['weekly_report'] ) ? 0 : 1,
 				'visit_min_certainty' => in_array( (string) ( $data['visit_min_certainty'] ?? '' ), array( 'confirmed', 'likely', 'weak' ), true ) ? (string) $data['visit_min_certainty'] : 'likely',
+				'collect_unassigned'  => empty( $data['collect_unassigned'] ) ? 0 : 1,
 				'visit_review'        => isset( $data['visit_review'] ) && empty( $data['visit_review'] ) ? 0 : 1,
 			),
 			false
@@ -102,7 +108,7 @@ final class LeadRouter {
 	}
 
 	public function schedule_digest(): void {
-		if ( wp_next_scheduled( self::DIGEST_HOOK ) || ! $this->sales->people() ) {
+		if ( wp_next_scheduled( self::DIGEST_HOOK ) || ! self::is_collecting( $this->sales ) ) {
 			return;
 		}
 		$zone = wp_timezone();
@@ -124,7 +130,7 @@ final class LeadRouter {
 	 * @return void
 	 */
 	public function from_form( $fields, $config = array(), $request = null, $sent = true, $details = array() ): void {
-		if ( ! is_array( $fields ) || ! $fields || ! $this->sales->people() ) {
+		if ( ! is_array( $fields ) || ! $fields || ! self::is_collecting( $this->sales ) ) {
 			return;
 		}
 		$contact = LeadClassifier::contact_from_fields( $fields );
@@ -197,7 +203,7 @@ final class LeadRouter {
 		if ( ! $order instanceof \WC_Order ) {
 			$order = function_exists( 'wc_get_order' ) ? wc_get_order( $order ) : null;
 		}
-		if ( ! $order instanceof \WC_Order || ! $this->sales->people() ) {
+		if ( ! $order instanceof \WC_Order || ! self::is_collecting( $this->sales ) ) {
 			return;
 		}
 		list( $names, $ids ) = self::order_words( $order );

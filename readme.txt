@@ -40,6 +40,7 @@ This release is already geared around live first-party tracking, WooCommerce int
 
 * Draw sales areas by postcode on a map and say who covers each one, by product type and brand. Product types and brands are your own; nothing is built in for one trade.
 * Enquiries, large orders and repeat visits become hot or warm leads, routed to the salesperson who covers that postcode and product.
+* Leads can be collected before any salespeople are set up, and handed out later.
 * A leads inbox with search, filters, notes and won or lost outcomes. Salespeople get their own screen and map, limited to their leads and areas, that works on a phone.
 * Reminders when a lead has had no reply, then a note to the manager. A salesperson who is away can name a colleague to cover.
 * A report of leads, reply times and outcomes by salesperson and area, with an optional weekly email.

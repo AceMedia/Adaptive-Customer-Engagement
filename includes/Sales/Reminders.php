@@ -31,7 +31,7 @@ final class Reminders {
 	}
 
 	public function schedule(): void {
-		if ( ! wp_next_scheduled( self::HOOK ) && $this->sales->people() ) {
+		if ( ! wp_next_scheduled( self::HOOK ) && LeadRouter::is_collecting( $this->sales ) ) {
 			wp_schedule_event( time() + 10 * MINUTE_IN_SECONDS, 'hourly', self::HOOK );
 		}
 	}

@@ -27,6 +27,8 @@ final class LeadClassifier {
 		'weekly_report'     => 0,
 		'visit_min_certainty' => 'likely',
 		'visit_review'        => 1,
+		// Raise leads before any salesperson is set up. They wait in the inbox with nobody assigned.
+		'collect_unassigned'  => 0,
 	);
 
 	private const PUBLIC_BODY_TYPES = array( 'government', 'education' );
