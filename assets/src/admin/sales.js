@@ -434,17 +434,23 @@ function ReportPanel() {
 	const [ days, setDays ] = useState( 30 );
 	const [ report, setReport ] = useState( null );
 	const [ failed, setFailed ] = useState( '' );
+	const [ attempt, setAttempt ] = useState( 0 );
 	useEffect( () => {
+		let current = true;
 		setReport( null );
-		api( `/admin/sales/report?days=${ days }` ).then( setReport ).catch( ( failure ) => setFailed( failure.message || __( 'The report could not be loaded.', TD ) ) );
-	}, [ days ] );
+		setFailed( '' );
+		api( `/admin/sales/report?days=${ days }` ).then( ( next ) => current && setReport( next ) ).catch( ( failure ) => current && setFailed( failure.message || __( 'The report could not be loaded.', TD ) ) );
+		return () => {
+			current = false;
+		};
+	}, [ days, attempt ] );
 	const money = ( value ) => Number( value ).toLocaleString( undefined, { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 } );
 	const table = ( title, first, rows ) => (
 		<>
 			<h3>{ title }</h3>
-			<div className="ace-sales__tablewrap">
-				<table className="ace-sales__report">
-					<thead><tr><th>{ first }</th><th>{ __( 'Leads', TD ) }</th><th>{ __( 'Hot', TD ) }</th><th>{ __( 'Replied', TD ) }</th><th title={ __( 'Average hours from the lead arriving to it being marked contacted, won or lost', TD ) }>{ __( 'Reply time', TD ) }</th><th>{ __( 'Won', TD ) }</th><th>{ __( 'Lost', TD ) }</th><th>{ __( 'Waiting', TD ) }</th><th>{ __( 'Won value', TD ) }</th></tr></thead>
+			<div className="ace-sales__tablewrap" role="region" aria-label={ title } tabIndex={ 0 }>
+				<table className="ace-sales__report" aria-label={ title }>
+					<thead><tr>{ [ first, __( 'Leads', TD ), __( 'Hot', TD ), __( 'Replied', TD ), __( 'Reply time', TD ), __( 'Won', TD ), __( 'Lost', TD ), __( 'Waiting', TD ), __( 'Won value', TD ) ].map( ( heading ) => <th key={ heading } scope="col">{ heading }</th> ) }</tr></thead>
 					<tbody>
 						{ rows.map( ( row ) => (
 							<tr key={ row.id }>
@@ -463,7 +469,8 @@ function ReportPanel() {
 	return (
 		<div className="ace-sales__form">
 			<SelectControl __nextHasNoMarginBottom label={ __( 'Leads received in', TD ) } value={ days } options={ [ { value: 7, label: __( 'The last 7 days', TD ) }, { value: 30, label: __( 'The last 30 days', TD ) }, { value: 90, label: __( 'The last 90 days', TD ) }, { value: 365, label: __( 'The last year', TD ) } ] } onChange={ ( value ) => setDays( Number( value ) ) } />
-			{ failed && <Notice status="error" isDismissible={ false }>{ failed }</Notice> }
+			<p className="ace-sales__hint">{ __( 'Reply time is the average number of hours from a lead arriving to it being marked contacted, won or lost.', TD ) }</p>
+			{ failed && <Notice status="error" isDismissible={ false } actions={ [ { label: __( 'Try again', TD ), onClick: () => setAttempt( attempt + 1 ) } ] }>{ failed }</Notice> }
 			{ ! report && ! failed && <Spinner /> }
 			{ report && (
 				<>
@@ -493,21 +500,61 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 	const [ state, setState ] = useState( null );
 	const [ filters, setFilters ] = useState( NO_FILTERS );
 	const [ open, setOpen ] = useState( 0 );
-	const [ note, setNote ] = useState( '' );
+	// Unsaved notes are kept per lead, so opening another card or a failed save never loses one.
+	const [ drafts, setDrafts ] = useState( {} );
+	const [ saving, setSaving ] = useState( 0 );
+	const [ loading, setLoading ] = useState( false );
+	const [ said, setSaid ] = useState( '' );
+	const request = useRef( 0 );
 	const [ form, setForm ] = useState( defaults );
 	const [ showDefaults, setShowDefaults ] = useState( false );
 	const [ failed, setFailed ] = useState( '' );
 	const query = Object.entries( filters ).filter( ( [ , value ] ) => value !== '' ).map( ( [ key, value ] ) => ( [ 'won', 'lost' ].includes( value ) && key === 'status' ? `outcome=${ value }` : `${ key }=${ encodeURIComponent( value ) }` ) ).join( '&' );
-	const load = () => api( `/admin/sales/leads${ query ? `?${ query }` : '' }` ).then( ( next ) => { setFailed( '' ); setState( next ); } ).catch( ( failure ) => { setFailed( failure.message || __( 'The leads could not be loaded.', TD ) ); setState( ( had ) => had || { leads: [], counts: [] } ); } );
+	const load = () => {
+		// A slow earlier search must not overwrite a later one.
+		const mine = ++request.current;
+		setLoading( true );
+		return api( `/admin/sales/leads${ query ? `?${ query }` : '' }` )
+			.then( ( next ) => {
+				if ( mine === request.current ) {
+					setFailed( '' );
+					setStale( false );
+					setState( next );
+				}
+			} )
+			.catch( ( failure ) => {
+				if ( mine === request.current ) {
+					setFailed( failure.message || __( 'The leads could not be loaded.', TD ) );
+					setStale( true );
+					setState( ( had ) => had || { leads: [], counts: [] } );
+				}
+			} )
+			.finally( () => mine === request.current && setLoading( false ) );
+	};
+	const [ stale, setStale ] = useState( false );
 	useEffect( () => {
 		// Wait for a pause in typing before searching.
 		const timer = setTimeout( load, filters.search ? 300 : 0 );
 		return () => clearTimeout( timer );
 	}, [ query ] );
 	const set = ( key ) => ( value ) => setFilters( { ...filters, [ key ]: value } );
-	const update = async ( id, change ) => {
-		await api( `/admin/sales/leads/${ id }`, 'PUT', change ).catch( ( failure ) => setFailed( failure.message ) );
-		load();
+	const draft = ( id ) => drafts[ id ] || '';
+	const setDraft = ( id, text ) => setDrafts( ( had ) => ( { ...had, [ id ]: text } ) );
+	// Saves a change; the note typed on that lead is cleared only once the save has worked.
+	const update = async ( id, change, done = __( 'Saved.', TD ) ) => {
+		setSaving( id );
+		setSaid( '' );
+		try {
+			await api( `/admin/sales/leads/${ id }`, 'PUT', change );
+			if ( change.note ) {
+				setDraft( id, '' );
+			}
+			setSaid( done );
+			await load();
+		} catch ( failure ) {
+			setFailed( failure.message || __( 'That change could not be saved. Nothing was lost, try again.', TD ) );
+		}
+		setSaving( 0 );
 	};
 	const names = Object.fromEntries( people.map( ( one ) => [ one.id, one.name ] ) );
 	const pick = ( map, any ) => [ { value: '', label: any }, ...Object.entries( map ).map( ( [ value, label ] ) => ( { value, label } ) ) ];
@@ -545,36 +592,61 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 				{ Object.keys( groups ).length > 0 && <SelectControl __nextHasNoMarginBottom label={ __( 'Product type', TD ) } value={ filters.group } options={ pick( groups, __( 'Any type', TD ) ) } onChange={ set( 'group' ) } /> }
 				{ Object.keys( brands ).length > 0 && <SelectControl __nextHasNoMarginBottom label={ __( 'Brand', TD ) } value={ filters.brand } options={ pick( brands, __( 'Any brand', TD ) ) } onChange={ set( 'brand' ) } /> }
 			</div>
-			<p className="ace-sales__hint">
-				{ sprintf( /* translators: %d: number of leads */ _n( '%d lead shown', '%d leads shown', state.leads.length, TD ), state.leads.length ) }
+			<p className="ace-sales__hint" role="status">
+				{ loading ? __( 'Loading…', TD ) : sprintf( /* translators: %d: number of leads */ _n( '%d lead shown', '%d leads shown', state.leads.length, TD ), state.leads.length ) }
 				{ filtered && <> · <Button variant="link" onClick={ () => setFilters( NO_FILTERS ) }>{ __( 'Clear filters', TD ) }</Button></> }
 				{ state.leads.length > 0 && <> · <Button variant="link" onClick={ downloadCsv }>{ __( 'Download as CSV', TD ) }</Button></> }
 			</p>
-			{ failed && <Notice status="error" isDismissible={ false }>{ failed }</Notice> }
-			{ ! failed && ! state.leads.length && <p>{ __( 'No leads match.', TD ) }</p> }
-			{ state.leads.map( ( lead ) => (
+			{ failed && <Notice status="error" isDismissible={ false } actions={ [ { label: __( 'Try again', TD ), onClick: load } ] }>{ failed }{ stale && state.leads.length > 0 ? ` ${ __( 'The list below may be out of date.', TD ) }` : '' }</Notice> }
+			<span className="screen-reader-text" role="status">{ said }</span>
+			{ ! failed && ! loading && ! state.leads.length && (
+				<div className="ace-sales__empty">
+					<strong>{ filtered ? __( 'No leads match these filters.', TD ) : __( 'Nothing is waiting for a reply.', TD ) }</strong>
+					<span>{ filtered ? __( 'Try a wider search, or clear the filters to see the leads waiting for a reply.', TD ) : __( 'New enquiries, orders and repeat visits appear here as they arrive.', TD ) }</span>
+					{ filtered && <Button variant="secondary" onClick={ () => setFilters( NO_FILTERS ) }>{ __( 'Clear filters', TD ) }</Button> }
+				</div>
+			) }
+			<div className="ace-sales__leads" aria-busy={ loading }>
+			{ state.leads.map( ( lead ) => {
+				const review = lead.status === 'new' && lead.reasons.includes( 'needs_review' );
+				const note = draft( lead.id );
+				const isSaving = saving === lead.id;
+				const matchLabel = lead.match ? ( { confirmed: __( 'Confirmed', TD ), likely: __( 'Likely', TD ), weak: __( 'Weak', TD ) }[ lead.match.certainty ] || __( 'Unknown', TD ) ) : '';
+				return (
 				<div key={ lead.id } className={ `ace-sales__lead is-${ lead.kind }${ open === lead.id ? ' is-open' : '' }` }>
-					<button type="button" className="ace-sales__leadhead" aria-expanded={ open === lead.id } onClick={ () => { setOpen( open === lead.id ? 0 : lead.id ); setNote( '' ); } }>
-						<strong>
-							<span className="ace-sales__badge">{ lead.kind === 'hot' ? __( 'Hot', TD ) : __( 'Warm', TD ) }</span>
-							{ lead.status === 'new' && lead.reasons.includes( 'needs_review' ) && <span className="ace-sales__badge is-review">{ __( 'Check the match', TD ) }</span> }
+					<button type="button" className="ace-sales__leadhead" aria-expanded={ open === lead.id } onClick={ () => setOpen( open === lead.id ? 0 : lead.id ) }>
+						<strong>{ lead.contact_company || lead.contact_name || lead.postcode || __( 'Unknown', TD ) }</strong>
+						<span className="ace-sales__leadmeta">
+							<span className={ `ace-sales__badge is-${ lead.kind }` }>{ lead.kind === 'hot' ? __( 'Hot', TD ) : __( 'Warm', TD ) }</span>
+							{ review && <span className="ace-sales__badge is-review">{ __( 'Check the match', TD ) }</span> }
 							{ lead.status === 'new' && lead.reminded_at && <span className="ace-sales__badge is-overdue">{ lead.escalated_at ? __( 'Overdue, manager told', TD ) : __( 'Overdue', TD ) }</span> }
-							{ lead.contact_company || lead.contact_name || lead.postcode || __( 'Unknown', TD ) }
-						</strong>
-						<span>{ [ when( lead.created_at ), statusLabel( lead ), names[ lead.person_id ] || __( 'Nobody yet', TD ), lead.postcode, groups[ lead.product_group ], brands[ lead.brand ], lead.notes.length > 0 && sprintf( /* translators: %d: notes */ _n( '%d note', '%d notes', lead.notes.length, TD ), lead.notes.length ) ].filter( Boolean ).join( ' · ' ) }</span>
+							{ [ statusLabel( lead ), names[ lead.person_id ] || __( 'Nobody yet', TD ), when( lead.created_at ) ].join( ' · ' ) }
+						</span>
+						<span className="ace-sales__leadfacts">{ [ lead.postcode, groups[ lead.product_group ], brands[ lead.brand ], lead.notes.length > 0 && sprintf( /* translators: %d: notes */ _n( '%d note', '%d notes', lead.notes.length, TD ), lead.notes.length ), open !== lead.id && draft( lead.id ).trim() && __( 'Unsaved note', TD ) ].filter( Boolean ).join( ' · ' ) }</span>
 					</button>
 					{ open === lead.id && (
 						<>
+							{ review && (
+								<div className="ace-sales__review" role="group" aria-label={ __( 'Check the match', TD ) }>
+									<strong>{ __( 'Is this the right company?', TD ) }</strong>
+									<span>{ sprintf( /* translators: 1: company name, 2: how sure the match is */ __( 'This visit was matched to %1$s. Match strength: %2$s. Nobody has been alerted yet.', TD ), lead.contact_company || __( 'an unnamed company', TD ), matchLabel || __( 'Unknown', TD ) ) }</span>
+									<div className="ace-sales__actions">
+										<Button variant="primary" disabled={ isSaving } onClick={ () => update( lead.id, { match_ok: true }, __( 'Match accepted. The lead now counts as a normal lead.', TD ) ) }>{ __( 'Match looks right', TD ) }</Button>
+										<Button variant="secondary" disabled={ isSaving } onClick={ () => update( lead.id, { status: 'closed', note: [ __( 'Closed: not the right company.', TD ), note ].filter( Boolean ).join( ' ' ) }, __( 'Lead closed as the wrong company.', TD ) ) }>{ __( 'Not this company', TD ) }</Button>
+									</div>
+								</div>
+							) }
 							<span>{ [ lead.contact_name, lead.contact_email, lead.contact_phone ].filter( Boolean ).join( ' · ' ) }</span>
 							<span>{ [ lead.item_count > 0 && sprintf( /* translators: %d: items */ __( '%d items', TD ), lead.item_count ), Number( lead.order_total ) > 0 && Number( lead.order_total ).toLocaleString( undefined, { style: 'currency', currency: 'GBP' } ) ].filter( Boolean ).join( ' · ' ) }</span>
 							{ lead.summary && <span>{ lead.summary }</span> }
-							{ lead.match && <span>{ [ { confirmed: __( 'Company match: confirmed', TD ), likely: __( 'Company match: likely', TD ), weak: __( 'Company match: weak', TD ) }[ lead.match.certainty ] || __( 'Company match: unknown', TD ), ...lead.match.credits ].join( ' · ' ) }</span> }
+							{ lead.match && <span>{ [ sprintf( /* translators: %s: how sure the match is */ __( 'Company match: %s', TD ), matchLabel.toLowerCase() ), ...lead.match.credits ].join( ' · ' ) }</span> }
 							<span>{ lead.reasons.map( ( reason ) => REASONS[ reason ] || reason ).join( ', ' ) }{ Number( lead.website_introduction ) ? ` · ${ __( 'Website introduction', TD ) }` : '' }{ Number( lead.existing_client ) ? ` · ${ __( 'Existing customer', TD ) }` : '' }</span>
 							<SelectControl
 								__nextHasNoMarginBottom
 								label={ __( 'Salesperson', TD ) }
 								value={ lead.person_id || 0 }
 								options={ [ { value: 0, label: __( 'Nobody yet', TD ) }, ...people.map( ( one ) => ( { value: one.id, label: one.name } ) ) ] }
+								disabled={ isSaving }
 								onChange={ ( id ) => update( lead.id, { person_id: Number( id ) } ) }
 							/>
 							{ lead.notes.length > 0 && (
@@ -582,19 +654,21 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 									{ lead.notes.map( ( one, index ) => <li key={ index }><em>{ when( one.at ) }{ one.by ? `, ${ one.by }` : '' }</em> { one.text }</li> ) }
 								</ul>
 							) }
-							<TextareaControl __nextHasNoMarginBottom rows={ 2 } label={ __( 'Add a note', TD ) } value={ note } onChange={ setNote } />
+							<TextareaControl __nextHasNoMarginBottom rows={ 2 } label={ __( 'Add a note', TD ) } value={ note } onChange={ ( text ) => setDraft( lead.id, text ) } />
 							<div className="ace-sales__actions">
-								<Button variant="secondary" disabled={ ! note.trim() } onClick={ () => update( lead.id, { note } ).then( () => setNote( '' ) ) }>{ __( 'Save note', TD ) }</Button>
-								{ lead.status === 'new' && <Button variant="primary" onClick={ () => update( lead.id, { status: 'contacted', note } ).then( () => setNote( '' ) ) }>{ __( 'Mark contacted', TD ) }</Button> }
-								{ lead.outcome !== 'won' && <Button variant="secondary" onClick={ () => update( lead.id, { outcome: 'won', note } ).then( () => setNote( '' ) ) }>{ __( 'Won', TD ) }</Button> }
-								{ lead.outcome !== 'lost' && <Button variant="secondary" onClick={ () => update( lead.id, { outcome: 'lost', note } ).then( () => setNote( '' ) ) }>{ __( 'Lost', TD ) }</Button> }
-								{ lead.status === 'closed' && <Button variant="tertiary" onClick={ () => update( lead.id, { status: 'contacted' } ) }>{ __( 'Reopen', TD ) }</Button> }
+								{ lead.status === 'new' && <Button variant={ review ? 'secondary' : 'primary' } disabled={ isSaving } isBusy={ isSaving } onClick={ () => update( lead.id, { status: 'contacted', note }, __( 'Marked as contacted.', TD ) ) }>{ __( 'Mark contacted', TD ) }</Button> }
+								<Button variant="secondary" disabled={ isSaving || ! note.trim() } onClick={ () => update( lead.id, { note }, __( 'Note saved.', TD ) ) }>{ __( 'Save note', TD ) }</Button>
+								{ lead.outcome !== 'won' && <Button variant="secondary" disabled={ isSaving } onClick={ () => update( lead.id, { outcome: 'won', note }, __( 'Marked as won.', TD ) ) }>{ __( 'Won', TD ) }</Button> }
+								{ lead.outcome !== 'lost' && <Button variant="secondary" disabled={ isSaving } onClick={ () => update( lead.id, { outcome: 'lost', note }, __( 'Marked as lost.', TD ) ) }>{ __( 'Lost', TD ) }</Button> }
+								{ lead.status === 'closed' && <Button variant="tertiary" disabled={ isSaving } onClick={ () => update( lead.id, { status: 'contacted' }, __( 'Lead reopened.', TD ) ) }>{ __( 'Reopen', TD ) }</Button> }
 								{ lead.order_url && <Button variant="link" href={ lead.order_url }>{ __( 'Open order', TD ) }</Button> }
 							</div>
 						</>
 					) }
 				</div>
-			) ) }
+				);
+			} ) }
+			</div>
 			{ !! state.counts.length && (
 				<p className="ace-sales__hint">
 					{ state.counts.map( ( row ) => `${ names[ row.person_id ] || __( 'Unassigned', TD ) }: ${ row.leads } ${ __( 'leads', TD ) }, ${ row.introductions } ${ __( 'website introductions', TD ) }` ).join( ' · ' ) }
@@ -903,9 +977,26 @@ export default function SalesView( { active } ) {
 
 				<div className="ace-sales__panel">
 					{ !! saved && <span className="ace-sales__saved" role="status">{ __( 'Saved', TD ) }</span> }
-					<div className="ace-sales__tabs" role="tablist">
+					<div
+						className="ace-sales__tabs"
+						role="tablist"
+						aria-label={ __( 'Sales workspace', TD ) }
+						onKeyDown={ ( event ) => {
+							const buttons = Array.from( event.currentTarget.querySelectorAll( '[role="tab"]' ) );
+							const at = buttons.indexOf( document.activeElement );
+							const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: buttons.length - 1 }[ event.key ];
+							if ( at < 0 || to === undefined ) {
+								return;
+							}
+							event.preventDefault();
+							const next = buttons[ ( to + buttons.length ) % buttons.length ];
+							next.focus();
+							next.click();
+							next.scrollIntoView( { block: 'nearest', inline: 'nearest' } );
+						} }
+					>
 						{ [ [ 'leads', __( 'Leads', TD ) ], [ 'report', __( 'Report', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'catalogue', __( 'Products and brands', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
-							<button key={ key } type="button" role="tab" aria-selected={ tab === key } className={ tab === key ? 'is-active' : '' } onClick={ () => setTab( key ) }>{ label }</button>
+							<button key={ key } type="button" role="tab" id={ `ace-sales-tab-${ key }` } aria-selected={ tab === key } tabIndex={ tab === key ? 0 : -1 } className={ tab === key ? 'is-active' : '' } onClick={ () => setTab( key ) }>{ label }</button>
 						) ) }
 					</div>
 

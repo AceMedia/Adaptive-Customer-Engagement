@@ -244,6 +244,11 @@ final class SalesController {
 		if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', absint( $request['id'] ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			return new WP_Error( 'ace_sales_lead_missing', __( 'That lead no longer exists.', 'adaptive-customer-engagement' ), array( 'status' => 404 ) );
 		}
+		if ( ! empty( $data['match_ok'] ) ) {
+			// Someone has checked the company match: the lead stops being held for review and is treated like any other.
+			$reasons           = json_decode( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT reasons FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', absint( $request['id'] ) ) ), true ) ?: array(); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			$change['reasons'] = wp_json_encode( array_values( array_diff( $reasons, array( LeadRouter::REVIEW ) ) ) );
+		}
 		if ( array_key_exists( 'person_id', $data ) ) {
 			if ( absint( $data['person_id'] ) && ! isset( $this->sales->people()[ absint( $data['person_id'] ) ] ) ) {
 				return new WP_Error( 'ace_sales_lead_person', __( 'That salesperson no longer exists.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
