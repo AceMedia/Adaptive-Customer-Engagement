@@ -7,6 +7,7 @@ import { PieChart } from '@mui/x-charts/PieChart';
 import { render } from '@wordpress/element';
 import './style.scss';
 
+const AccountsView = lazy(() => import(/* webpackChunkName: "admin-accounts" */ './accounts'));
 const InsightView = lazy(() => import(/* webpackChunkName: "admin-insight" */ './insight'));
 const SalesView = lazy(() => import(/* webpackChunkName: "admin-sales" */ './sales'));
 
@@ -92,7 +93,7 @@ const NAV_GROUPS = [
 	},
 	{
 		label: __('Reporting', 'adaptive-customer-engagement'),
-		items: ['sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms', 'sales'],
+		items: ['sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms', 'accounts', 'sales'],
 	},
 	{
 		label: __('Setup', 'adaptive-customer-engagement'),
@@ -114,6 +115,11 @@ const PAGE_META = {
 		title: __('Companies', 'adaptive-customer-engagement'),
 		icon: 'building',
 		description: __('Review enriched company records, confidence levels, and priority signals for the organisations appearing in your tracked journeys.', 'adaptive-customer-engagement'),
+	},
+	accounts: {
+		title: __('Company accounts', 'adaptive-customer-engagement'),
+		icon: 'id-alt',
+		description: __('One page for each company that has been in touch: who looks after them, what happens next, and every visit, form, chat, call, lead and order.', 'adaptive-customer-engagement'),
 	},
 	insight: {
 		title: __('Product and service insight', 'adaptive-customer-engagement'),
@@ -6602,12 +6608,13 @@ function App() {
 		};
 	}, []);
 
-	const screenOrder = ['dashboard', 'sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms', 'sales', 'numbers', 'settings', 'privacy', 'enrichment', 'amazon-connect', 'ai-agent', 'import-export'];
+	const screenOrder = ['dashboard', 'sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms', 'accounts', 'sales', 'numbers', 'settings', 'privacy', 'enrichment', 'amazon-connect', 'ai-agent', 'import-export'];
 	const hideHero = (
 		(page === 'chats' && !!route?.params?.get('ace_chat'))
 		|| (page === 'sessions' && !!route?.params?.get('ace_session'))
 		|| (page === 'calls' && !!route?.params?.get('ace_call'))
 		|| (page === 'companies' && !!route?.params?.get('ace_company'))
+		|| (page === 'accounts' && !!route?.params?.get('ace_account'))
 	);
 	const screenMap = {
 		dashboard: createElement(DashboardView, { active: page === 'dashboard' }),
@@ -6618,7 +6625,8 @@ function App() {
 		calls: createElement(CallsView, { active: page === 'calls', route }),
 		chats: createElement(ChatsView, { active: page === 'chats', route }),
 		forms: createElement(FormsView, { active: page === 'forms' }),
-		sales: createElement(Suspense, { fallback: createElement(Spinner) }, createElement(SalesView, { active: page === 'sales' })),
+		accounts: createElement(Suspense, { fallback: createElement(Spinner) }, createElement(AccountsView, { active: page === 'accounts', account: page === 'accounts' ? Number(route?.params?.get('ace_account')) || 0 : 0, request, Table: DataTable, companyUrl: (id) => getAdminPageUrl('companies', { ace_company: id }), accountUrl: (id) => getAdminPageUrl('accounts', { ace_account: id }), openAccount: (id) => navigateToAdminPage('accounts', id ? { ace_account: id } : {}) })),
+		sales: createElement(Suspense, { fallback: createElement(Spinner) }, createElement(SalesView, { active: page === 'sales', openAccount: (id) => navigateToAdminPage('accounts', { ace_account: id }) })),
 		numbers: createElement(NumbersView, { active: page === 'numbers', route }),
 		settings: createElement(SettingsView, { section: 'settings', active: page === 'settings' }),
 		privacy: createElement(SettingsView, { section: 'privacy', active: page === 'privacy' }),

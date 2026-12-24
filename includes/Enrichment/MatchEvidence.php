@@ -39,12 +39,15 @@ final class MatchEvidence {
 		if ( '' !== $domain( $one ) && $domain( $one ) === $domain( $two ) ) {
 			return true;
 		}
-		$name = static function ( array $row ): string {
-			$text = strtolower( remove_accents( html_entity_decode( (string) ( $row['name'] ?? '' ), ENT_QUOTES ) ) );
-			$text = trim( preg_replace( '/[^\p{L}\p{N}]+/u', ' ', str_replace( array( '&', "'", '.' ), array( ' and ', '', '' ), $text ) ) );
-			return preg_replace( array( '/^the /', '/( (ltd|limited|plc|llp|llc|inc|gmbh|cic))+$/' ), '', $text );
-		};
-		return '' !== $name( $one ) && $name( $one ) === $name( $two );
+		$name = self::plain_name( (string) ( $one['name'] ?? '' ) );
+		return '' !== $name && $name === self::plain_name( (string) ( $two['name'] ?? '' ) );
+	}
+
+	/** A company name without case, punctuation or legal ending, for comparing. */
+	public static function plain_name( string $name ): string {
+		$text = strtolower( remove_accents( html_entity_decode( $name, ENT_QUOTES ) ) );
+		$text = trim( preg_replace( '/[^\p{L}\p{N}]+/u', ' ', str_replace( array( '&', "'", '.' ), array( ' and ', '', '' ), $text ) ) );
+		return (string) preg_replace( array( '/^the /', '/( (ltd|limited|plc|llp|llc|inc|gmbh|cic))+$/' ), '', $text );
 	}
 
 	/**

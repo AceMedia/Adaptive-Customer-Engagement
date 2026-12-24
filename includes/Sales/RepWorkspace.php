@@ -283,6 +283,9 @@ final class RepWorkspace {
 			return implode( ' · ', array_filter( array( $row['postcode'] ?? '', $groups[ $row['product_group'] ?? '' ] ?? '', $brands[ $row['brand'] ?? '' ] ?? '' ) ) );
 		};
 		$away     = 'away' === $person['status'];
+		// Only ever matched against this person's own leads below.
+		$history_for = absint( $_GET['history'] ?? 0 ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$accounts    = ( new Accounts( $this->sales ) )->owned_by( (int) $person['id'] );
 		?>
 		<div class="wrap ace-rep">
 			<h1><?php echo esc_html( sprintf( /* translators: %s: salesperson's name */ __( 'Leads for %s', 'adaptive-customer-engagement' ), $person['name'] ) ); ?></h1>
@@ -341,7 +344,16 @@ final class RepWorkspace {
 							<td><?php echo esc_html( wp_trim_words( (string) $row['summary'], 40 ) ); ?>
 								<?php foreach ( LeadRouter::notes( $row ) as $note ) : ?>
 									<br /><em><?php echo esc_html( $when( $note['at'] ) . ( $note['by'] ? ', ' . $note['by'] : '' ) ); ?>:</em> <?php echo esc_html( $note['text'] ); ?>
-								<?php endforeach; ?></td>
+								<?php endforeach; ?>
+								<?php if ( $history_for === (int) $row['id'] ) : ?>
+									<ul id="ace-rep-history" style="list-style:disc;margin:8px 0 0 1.5em">
+									<?php foreach ( ( new Timeline() )->for_lead( $row ) as $entry ) : ?>
+										<li><strong><?php echo esc_html( $entry['title'] ); ?></strong>, <?php echo esc_html( $when( $entry['at'] ) ); ?><?php echo $entry['detail'] ? '<br />' . esc_html( implode( ' · ', $entry['detail'] ) ) : ''; ?></li>
+									<?php endforeach; ?>
+									</ul>
+								<?php else : ?>
+									<br /><a href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::SLUG . '&history=' . (int) $row['id'] . '#ace-rep-history' ) ); ?>"><?php esc_html_e( 'What they did', 'adaptive-customer-engagement' ); ?></a>
+								<?php endif; ?></td>
 							<td>
 								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 									<input type="hidden" name="action" value="ace_rep_lead" /><input type="hidden" name="lead" value="<?php echo (int) $row['id']; ?>" />
@@ -354,6 +366,18 @@ final class RepWorkspace {
 								</form>
 							</td>
 						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+
+			<?php if ( $accounts ) : ?>
+				<h2><?php esc_html_e( 'Your companies', 'adaptive-customer-engagement' ); ?></h2>
+				<table class="widefat striped">
+					<thead><tr><th><?php esc_html_e( 'Company', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Next step', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'By', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Open leads', 'adaptive-customer-engagement' ); ?></th></tr></thead>
+					<tbody>
+					<?php foreach ( $accounts as $account ) : ?>
+						<tr><td><strong><?php echo esc_html( $account['name'] ); ?></strong></td><td><?php echo esc_html( $account['next_step'] ); ?></td><td><?php echo esc_html( $account['next_on'] ? mysql2date( get_option( 'date_format' ), $account['next_on'] ) . ( $account['next_on'] < current_time( 'Y-m-d' ) ? ' (' . __( 'overdue', 'adaptive-customer-engagement' ) . ')' : '' ) : '' ); ?></td><td><?php echo (int) $account['open_leads']; ?></td></tr>
 					<?php endforeach; ?>
 					</tbody>
 				</table>

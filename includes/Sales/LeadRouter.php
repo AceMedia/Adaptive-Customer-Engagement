@@ -264,7 +264,16 @@ final class LeadRouter {
 		if ( $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE source = %s AND source_ref = %s", $lead['source'], $lead['source_ref'] ) ) ) {
 			return 0;
 		}
+		$accounts = new Accounts( $this->sales );
+		if ( empty( $lead['company_id'] ) ) {
+			$lead['company_id'] = $accounts->company_for( (string) ( $lead['contact_email'] ?? '' ), (string) ( $lead['contact_company'] ?? '' ) );
+		}
 		$route = $route ?: $this->sales->resolve( (string) ( $lead['postcode'] ?? '' ), (string) ( $lead['product_group'] ?? '' ), (string) ( $lead['country'] ?? 'GB' ), (string) ( $lead['brand'] ?? '' ) );
+		// A company's own salesperson comes before whoever covers the postcode.
+		// Not for a match still to be checked, which might be a different company.
+		if ( ! in_array( self::REVIEW, (array) ( $lead['reasons'] ?? array() ), true ) ) {
+			$route = $accounts->route( (int) $lead['company_id'], $route ) ?: $route;
+		}
 		$now   = current_time( 'mysql', true );
 		$row   = array(
 			'kind'                 => 'warm' === ( $lead['kind'] ?? '' ) ? 'warm' : 'hot',

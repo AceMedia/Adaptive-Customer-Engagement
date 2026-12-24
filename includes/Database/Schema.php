@@ -10,7 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Database;
 defined( 'ABSPATH' ) || exit;
 
 final class Schema {
-	public const SCHEMA_VERSION        = '0.1.23';
+	public const SCHEMA_VERSION        = '0.1.24';
 	public const SCHEMA_VERSION_OPTION = 'ace_schema_version';
 
 	/**
@@ -436,6 +436,30 @@ final class Schema {
 			KEY created_at (created_at)
 		) {$collate};";
 
+		// main_id joins this company to another account. Nothing else is changed, so clearing it undoes the join.
+		$tables[] = 'CREATE TABLE ' . self::table_name( 'accounts' ) . " (
+			company_id BIGINT UNSIGNED NOT NULL,
+			main_id BIGINT UNSIGNED NULL,
+			owner_id BIGINT UNSIGNED NULL,
+			next_step VARCHAR(255) NULL,
+			next_on DATE NULL,
+			joined_by BIGINT UNSIGNED NULL,
+			joined_at DATETIME NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY  (company_id),
+			KEY main_id (main_id),
+			KEY owner_id (owner_id)
+		) {$collate};";
+
+		// Pairs of companies somebody has said are not the same.
+		$tables[] = 'CREATE TABLE ' . self::table_name( 'account_pairs' ) . " (
+			low_id BIGINT UNSIGNED NOT NULL,
+			high_id BIGINT UNSIGNED NOT NULL,
+			decided_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			decided_at DATETIME NOT NULL,
+			PRIMARY KEY  (low_id, high_id)
+		) {$collate};";
+
 		$tables[] = 'CREATE TABLE ' . self::table_name( 'prospect_marks' ) . " (
 			ref VARCHAR(80) NOT NULL,
 			status VARCHAR(16) NOT NULL,
@@ -597,6 +621,8 @@ final class Schema {
 			self::table_name( 'sales_leads' ),
 			self::table_name( 'match_verdicts' ),
 			self::table_name( 'prospect_marks' ),
+			self::table_name( 'accounts' ),
+			self::table_name( 'account_pairs' ),
 		);
 	}
 

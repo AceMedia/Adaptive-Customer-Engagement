@@ -8,10 +8,12 @@
 namespace ACE\AdaptiveCustomerEngagement\REST;
 
 use ACE\AdaptiveCustomerEngagement\Database\Schema;
+use ACE\AdaptiveCustomerEngagement\Sales\Accounts;
 use ACE\AdaptiveCustomerEngagement\Sales\LeadRouter;
 use ACE\AdaptiveCustomerEngagement\Sales\Prospects;
 use ACE\AdaptiveCustomerEngagement\Sales\Report;
 use ACE\AdaptiveCustomerEngagement\Sales\SalesRepository;
+use ACE\AdaptiveCustomerEngagement\Sales\Timeline;
 use ACE\AdaptiveCustomerEngagement\Sales\Webhooks;
 use ACE\AdaptiveCustomerEngagement\Security\Capabilities;
 use WP_Error;
@@ -65,6 +67,11 @@ final class SalesController {
 			array( '/report', 'GET', 'report' ),
 			array( '/admin/sales/report', 'GET', 'report' ),
 			array( '/admin/sales/accuracy', 'GET', 'accuracy' ),
+			array( '/admin/sales/leads/(?P<id>\d+)/timeline', 'GET', 'lead_timeline' ),
+			array( '/admin/accounts', 'GET', 'accounts' ),
+			array( '/admin/accounts', 'POST', 'open_account' ),
+			array( '/admin/accounts/(?P<id>\d+)', 'GET', 'account' ),
+			array( '/admin/accounts/(?P<id>\d+)', 'PUT', 'save_account' ),
 			array( '/admin/sales/prospects', 'GET', 'prospects' ),
 			array( '/admin/sales/prospects', 'PUT', 'mark_prospect' ),
 			array( '/admin/sales/prospects/settings', 'GET', 'prospect_settings' ),
@@ -222,6 +229,44 @@ final class SalesController {
 	/** How often each source of company matches is right. */
 	public function accuracy( WP_REST_Request $request ): WP_REST_Response {
 		return rest_ensure_response( ( new \ACE\AdaptiveCustomerEngagement\Enrichment\MatchEvidence() )->accuracy( absint( $request['days'] ) ?: 90 ) );
+	}
+
+	public function lead_timeline( WP_REST_Request $request ) {
+		global $wpdb;
+		$lead = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', absint( $request['id'] ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		return $lead ? rest_ensure_response( array( 'items' => ( new Timeline() )->for_lead( $lead ) ) ) : new WP_Error( 'ace_sales_lead_missing', __( 'That lead no longer exists.', 'adaptive-customer-engagement' ), array( 'status' => 404 ) );
+	}
+
+	public function accounts( WP_REST_Request $request ): WP_REST_Response {
+		return rest_ensure_response( ( new Accounts( $this->sales ) )->listing( array( 'search' => sanitize_text_field( (string) $request['search'] ), 'owner' => preg_replace( '/\D/', '', (string) $request['owner'] ), 'show' => sanitize_key( (string) $request['show'] ), 'page' => absint( $request['page'] ) ) ) );
+	}
+
+	public function account( WP_REST_Request $request ) {
+		return rest_ensure_response( ( new Accounts( $this->sales ) )->detail( absint( $request['id'] ) ) );
+	}
+
+	/** Open an account for a lead with none, or by company name. */
+	public function open_account( WP_REST_Request $request ) {
+		$accounts = new Accounts( $this->sales );
+		$id       = $accounts->open( absint( $request['lead_id'] ), (string) $request['name'] );
+		return is_wp_error( $id ) ? $id : rest_ensure_response( $accounts->detail( $id ) );
+	}
+
+	/** Change the owner or next step, or join, separate or keep two accounts apart. */
+	public function save_account( WP_REST_Request $request ) {
+		$accounts = new Accounts( $this->sales );
+		$id       = absint( $request['id'] );
+		$data     = (array) $request->get_json_params();
+		if ( isset( $data['join'] ) ) {
+			$id = $accounts->join( absint( $data['join'] ), $id );
+		} elseif ( isset( $data['separate'] ) ) {
+			$id = $accounts->separate( absint( $data['separate'] ) );
+		} elseif ( isset( $data['apart'] ) ) {
+			$accounts->keep_apart( $id, absint( $data['apart'] ) );
+		} else {
+			$id = $accounts->save( $id, $data );
+		}
+		return is_wp_error( $id ) ? $id : rest_ensure_response( $accounts->detail( $id ) );
 	}
 
 	public function prospects( WP_REST_Request $request ): WP_REST_Response {

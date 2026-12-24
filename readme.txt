@@ -46,6 +46,7 @@ This release is already geared around live first-party tracking, WooCommerce int
 * WordPress dashboard widgets for leads needing a reply, organisations visiting, and product and service interest.
 * A list and map of businesses worth contacting, when an add-on supplies them. You choose the reasons and how much each matters, and add the good ones to your leads.
 * Product and service insight: what is gaining or losing interest, who looks at it, and what is viewed without anyone getting in touch.
+* Company accounts: one page per company with its salesperson, next step, people and full history. Possible duplicates are suggested, and any two accounts you join can be separated again.
 * Reminders when a lead has had no reply, then a note to the manager. A salesperson who is away can name a colleague to cover.
 * A report of leads, reply times and outcomes by salesperson and area, with an optional weekly email.
 * An open API, signed webhooks and CSV download for sending leads to other systems. See `docs/API.md`.
@@ -87,6 +88,8 @@ Yes. Set an address under Sales territories, Leads, Lead settings and each new l
 * Report by salesperson and area, with an optional weekly email.
 * Prospects list and map, with a dashboard widget, for add-ons that suggest businesses.
 * Product and service insight screen.
+* Company accounts with a named salesperson, next steps, duplicate suggestions and undoable joins. New leads go to the account's own salesperson first.
+* What each lead did before getting in touch, on the lead and on the salesperson's own screen.
 * Admin screens keep clear of the edges on phones and tablets, and wide tables scroll inside their own frame.
 * Overdue leads and salespeople who are away are marked on the map. The salesperson's screen works on a phone.
 

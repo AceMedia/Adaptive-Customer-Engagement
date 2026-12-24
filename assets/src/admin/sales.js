@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { LeadHistory } from './history';
 import { withRoughAreas } from './rough-areas';
 
 const config = window.ACEAdminConfig || {};
@@ -805,7 +806,7 @@ function ReportPanel() {
 	);
 }
 
-function LeadsPanel( { people, groups, brands, territories = [], defaults, webhook, onSaveDefaults, busy } ) {
+function LeadsPanel( { people, groups, brands, territories = [], defaults, webhook, onSaveDefaults, busy, openAccount } ) {
 	const [ hook, setHook ] = useState( webhook || { url: '', secret: '', log: [] } );
 	const [ hookUrl, setHookUrl ] = useState( webhook?.url || '' );
 	const [ hookBusy, setHookBusy ] = useState( false );
@@ -869,6 +870,20 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 			await load();
 		} catch ( failure ) {
 			setFailed( failure.message || __( 'That change could not be saved. Nothing was lost, try again.', TD ) );
+		}
+		setSaving( 0 );
+	};
+	const [ historyFor, setHistoryFor ] = useState( 0 );
+	const toAccount = async ( lead ) => {
+		if ( Number( lead.company_id ) > 0 ) {
+			openAccount( lead.company_id );
+			return;
+		}
+		setSaving( lead.id );
+		try {
+			openAccount( ( await api( '/admin/accounts', 'POST', { lead_id: Number( lead.id ) } ) ).id );
+		} catch ( failure ) {
+			setFailed( failure.message );
 		}
 		setSaving( 0 );
 	};
@@ -960,6 +975,10 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 									{ lead.notes.map( ( one, index ) => <li key={ index }><em>{ when( one.at ) }{ one.by ? `, ${ one.by }` : '' }</em> { one.text }</li> ) }
 								</ul>
 							) }
+							<details className="ace-sales__history" onToggle={ ( event ) => event.target === event.currentTarget && event.currentTarget.open && setHistoryFor( lead.id ) }>
+								<summary>{ __( 'What they did', TD ) }</summary>
+								{ historyFor === lead.id && <LeadHistory id={ lead.id } api={ api } /> }
+							</details>
 							<TextareaControl __nextHasNoMarginBottom rows={ 2 } label={ __( 'Add a note', TD ) } value={ note } onChange={ ( text ) => setDraft( lead.id, text ) } />
 							<div className="ace-sales__actions">
 								{ lead.status === 'new' && <Button variant={ review ? 'secondary' : 'primary' } disabled={ isSaving } isBusy={ isSaving } onClick={ () => update( lead.id, { status: 'contacted', note }, __( 'Marked as contacted.', TD ) ) }>{ __( 'Mark contacted', TD ) }</Button> }
@@ -967,6 +986,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 								{ lead.outcome !== 'won' && <Button variant="secondary" disabled={ isSaving } onClick={ () => update( lead.id, { outcome: 'won', note }, __( 'Marked as won.', TD ) ) }>{ __( 'Won', TD ) }</Button> }
 								{ lead.outcome !== 'lost' && <Button variant="secondary" disabled={ isSaving } onClick={ () => update( lead.id, { outcome: 'lost', note }, __( 'Marked as lost.', TD ) ) }>{ __( 'Lost', TD ) }</Button> }
 								{ lead.status === 'closed' && <Button variant="tertiary" disabled={ isSaving } onClick={ () => update( lead.id, { status: 'contacted' }, __( 'Lead reopened.', TD ) ) }>{ __( 'Reopen', TD ) }</Button> }
+								{ openAccount && ( Number( lead.company_id ) > 0 || lead.contact_company ) && <Button variant="link" disabled={ isSaving } onClick={ () => toAccount( lead ) }>{ Number( lead.company_id ) > 0 ? __( 'Company account', TD ) : __( 'Start a company account', TD ) }</Button> }
 								{ lead.order_url && <Button variant="link" href={ lead.order_url }>{ __( 'Open order', TD ) }</Button> }
 							</div>
 						</>
@@ -1029,7 +1049,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 	);
 }
 
-export default function SalesView( { active } ) {
+export default function SalesView( { active, openAccount } ) {
 	const [ data, setData ] = useState( null );
 	const [ error, setError ] = useState( '' );
 	const [ notice, setNotice ] = useState( '' );
@@ -1498,7 +1518,7 @@ export default function SalesView( { active } ) {
 					) }
 
 					{ tab === 'leads' && (
-						<LeadsPanel people={ people } groups={ groups } brands={ brands } territories={ territories } webhook={ data.webhook } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
+						<LeadsPanel openAccount={ openAccount } people={ people } groups={ groups } brands={ brands } territories={ territories } webhook={ data.webhook } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
 					) }
 
 					{ tab === 'report' && <><ReportPanel /><AccuracyPanel /></> }
