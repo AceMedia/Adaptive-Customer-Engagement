@@ -63,6 +63,7 @@ final class SalesController {
 			array( '/route', 'GET', 'resolve' ),
 			array( '/report', 'GET', 'report' ),
 			array( '/admin/sales/report', 'GET', 'report' ),
+			array( '/admin/sales/accuracy', 'GET', 'accuracy' ),
 		);
 		foreach ( $routes as $route ) {
 			register_rest_route(
@@ -202,28 +203,20 @@ final class SalesController {
 		global $wpdb;
 		$table = Schema::table_name( 'sales_leads' );
 		$rows  = $this->lead_rows( $request );
-		// What each visit-based lead's company match rests on: how sure it is and whose data it used.
-		$ids   = array_values( array_unique( array_filter( array_map( 'absint', wp_list_pluck( $rows, 'company_id' ) ) ) ) );
-		$match = array();
-		if ( $ids ) {
-			$companies = Schema::table_name( 'companies' );
-			foreach ( $wpdb->get_results( "SELECT id, confidence, source_provider, source_payload FROM {$companies} WHERE id IN (" . implode( ',', $ids ) . ')', ARRAY_A ) ?: array() as $company ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- integers only.
-				$payload                        = json_decode( (string) $company['source_payload'], true );
-				$match[ (int) $company['id'] ] = array(
-					'certainty' => array( '', 'weak', 'likely', 'confirmed' )[ \ACE\AdaptiveCustomerEngagement\Sales\LeadClassifier::certainty_level( (string) $company['confidence'] ) ],
-					'provider'  => (string) $company['source_provider'],
-					'credits'   => array_values( (array) ( $payload['extra']['attributions'] ?? array() ) ),
-				);
-			}
-		}
+		$match = ( new \ACE\AdaptiveCustomerEngagement\Enrichment\MatchEvidence() )->for_leads( $rows );
 		foreach ( $rows as &$row ) {
-			$row['match']     = 'visit' === $row['source'] ? ( $match[ (int) $row['company_id'] ] ?? null ) : null;
+			$row['match']     = $match[ (int) $row['id'] ] ?? null;
 			$row['reasons']   = json_decode( (string) $row['reasons'], true ) ?: array();
 			$row['notes']     = LeadRouter::notes( $row );
 			$row['order_url'] = $row['order_id'] ? admin_url( 'post.php?action=edit&post=' . (int) $row['order_id'] ) : '';
 		}
 		$counts = $wpdb->get_results( "SELECT person_id, COUNT(*) AS leads, SUM(website_introduction) AS introductions, SUM(status = 'new') AS waiting FROM {$table} GROUP BY person_id", ARRAY_A ) ?: array();
 		return rest_ensure_response( array( 'leads' => $rows, 'counts' => $counts ) );
+	}
+
+	/** How often each source of company matches is right. */
+	public function accuracy( WP_REST_Request $request ): WP_REST_Response {
+		return rest_ensure_response( ( new \ACE\AdaptiveCustomerEngagement\Enrichment\MatchEvidence() )->accuracy( absint( $request['days'] ) ?: 90 ) );
 	}
 
 	public function update_lead( WP_REST_Request $request ) {
@@ -241,13 +234,23 @@ final class SalesController {
 		} elseif ( isset( $change['status'] ) && 'closed' !== $change['status'] ) {
 			$change['outcome'] = null;
 		}
-		if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', absint( $request['id'] ) ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$lead = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', absint( $request['id'] ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		if ( ! $lead ) {
 			return new WP_Error( 'ace_sales_lead_missing', __( 'That lead no longer exists.', 'adaptive-customer-engagement' ), array( 'status' => 404 ) );
 		}
-		if ( ! empty( $data['match_ok'] ) ) {
-			// Someone has checked the company match: the lead stops being held for review and is treated like any other.
-			$reasons           = json_decode( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT reasons FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', absint( $request['id'] ) ) ), true ) ?: array(); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$verdict = in_array( $data['match'] ?? '', array( 'right', 'wrong' ), true ) ? $data['match'] : '';
+		if ( $verdict ) {
+			if ( ! ( new \ACE\AdaptiveCustomerEngagement\Enrichment\MatchEvidence() )->judge( $lead, $verdict, sanitize_key( (string) ( $data['match_note'] ?? '' ) ) ) ) {
+				return new WP_Error( 'ace_sales_lead_match', __( 'This lead has no company match to mark.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+			}
+			// Checked either way, so the lead is no longer held for review.
+			$reasons           = json_decode( (string) $lead['reasons'], true ) ?: array();
 			$change['reasons'] = wp_json_encode( array_values( array_diff( $reasons, array( LeadRouter::REVIEW ) ) ) );
+			if ( 'wrong' === $verdict ) {
+				$change['status']       = 'closed';
+				$change['contacted_at'] = $lead['contacted_at'] ?: $change['updated_at'];
+				LeadRouter::add_note( (int) $lead['id'], sprintf( /* translators: %s: company name */ __( 'Closed: this was not %s.', 'adaptive-customer-engagement' ), $lead['contact_company'] ), get_current_user_id() );
+			}
 		}
 		if ( array_key_exists( 'person_id', $data ) ) {
 			if ( absint( $data['person_id'] ) && ! isset( $this->sales->people()[ absint( $data['person_id'] ) ] ) ) {

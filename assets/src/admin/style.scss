@@ -80,12 +80,8 @@
 	border-radius: 999px;
 }
 
-@media (max-width: 782px) {
-	.ace-admin-sidebar {
-		/* Mobile admin bar is 46px tall. */
-		max-height: none;
-		position: static;
-	}
+.ace-admin-menu-toggle {
+	display: none;
 }
 
 .ace-admin-brand {
@@ -1501,6 +1497,9 @@
 	&__leadfacts:empty { display: none; }
 	&__badge.is-hot { background: #fcf0f1; color: #8a2424 !important; }
 	&__review { display: grid; gap: 8px; padding: 12px; border: 1px solid #dba617; border-radius: 6px; background: #fcf9e8; strong { font-size: 14px; color: #1d2327; } span { color: #1d2327; } }
+	&__review.is-quiet { border-color: #dcdcde; background: #f6f7f7; }
+	&__facts { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; color: #1d2327; li { margin: 0; overflow-wrap: anywhere; } }
+	&__conflict { font-weight: 600; }
 	&__empty { display: grid; gap: 6px; justify-items: start; padding: 28px 18px; border: 1px dashed #c3c4c7; border-radius: 6px; background: #f6f7f7; strong { font-size: 15px; } span { color: #50575e; font-size: 13px; } }
 	// Wide displays: leads sit two abreast, and the open one takes the full width.
 	@container (min-width: 760px) { &__leads { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } &__lead.is-open { grid-column: 1 / -1; } }
@@ -1604,4 +1603,54 @@ body.ace-sales-resizing { cursor: col-resize; user-select: none; }
 		.button { min-height: 44px; margin: 4px 6px 4px 0; padding: 0 16px; font-size: 15px; line-height: 42px; }
 		textarea { font-size: 16px; }
 	}
+}
+
+// Phones: the menu folds into one bar that names the current page and stays in reach.
+@media (max-width: 782px) {
+	.ace-admin-sidebar {
+		position: sticky;
+		top: 46px;
+		z-index: 20;
+		max-height: calc(100vh - 56px);
+		max-height: calc(100dvh - 56px);
+		padding: 8px;
+		border-radius: 12px;
+
+		.ace-admin-brand { display: none; }
+		.ace-admin-nav { display: none; }
+		&.is-open .ace-admin-nav { display: grid; grid-template-columns: 1fr; gap: 14px; padding: 16px 4px 8px; }
+		.ace-admin-nav__group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		.ace-admin-nav__heading { grid-column: 1 / -1; }
+		.ace-admin-nav__link { min-height: 44px; box-sizing: border-box; padding: 8px 10px; overflow-wrap: anywhere; }
+	}
+
+	.ace-admin-menu-toggle {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		width: 100%;
+		min-height: 48px;
+		padding: 0;
+		border: 0;
+		border-radius: 8px;
+		background: none;
+		color: #fff;
+		font: inherit;
+		font-size: 15px;
+		font-weight: 600;
+		text-align: start;
+		cursor: pointer;
+
+		&:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+		&__current { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; box-sizing: border-box; padding: 8px 14px; border-radius: 8px; background: #fff; color: #1d2327; }
+		&__action { display: flex; align-items: center; gap: 4px; flex: none; padding-inline-end: 8px; }
+	}
+
+	// The menu bar already names the page, so the heading below keeps only what it adds.
+	.ace-admin-shell .ace-admin-hero { padding: 6px 4px 12px; }
+}
+// Below this width WordPress's own bar scrolls away with the page.
+@media (max-width: 600px) {
+	.ace-admin-sidebar { top: 0; max-height: 100vh; max-height: 100dvh; }
 }

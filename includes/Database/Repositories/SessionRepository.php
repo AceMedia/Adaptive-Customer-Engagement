@@ -356,6 +356,14 @@ final class SessionRepository {
 			return;
 		}
 
+		if ( 'confirmed' === $confidence ) {
+			$guess = $wpdb->get_row( $wpdb->prepare( 'SELECT company_id, company_confidence FROM ' . Schema::table_name( 'sessions' ) . ' WHERE id = %d', $session_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			if ( $guess && $guess['company_id'] && 'confirmed' !== $guess['company_confidence'] ) {
+				/** Fires when a visitor says who they are and the visit already carried a guess. */
+				do_action( 'ace_session_company_declared', $session_id, (int) $guess['company_id'], (string) $guess['company_confidence'], $company_id );
+			}
+		}
+
 		$wpdb->update(
 			Schema::table_name( 'sessions' ),
 			array(

@@ -10,7 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Database;
 defined( 'ABSPATH' ) || exit;
 
 final class Schema {
-	public const SCHEMA_VERSION        = '0.1.21';
+	public const SCHEMA_VERSION        = '0.1.22';
 	public const SCHEMA_VERSION_OPTION = 'ace_schema_version';
 
 	/**
@@ -377,6 +377,24 @@ final class Schema {
 			KEY source_ref (source, source_ref)
 		) {$collate};";
 
+		// Whether a company match proved right or wrong. match_key keeps one verdict per source, visit and company.
+		$tables[] = 'CREATE TABLE ' . self::table_name( 'match_verdicts' ) . " (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			match_key VARCHAR(64) NOT NULL,
+			verdict VARCHAR(8) NOT NULL,
+			verdict_source VARCHAR(16) NOT NULL,
+			note_code VARCHAR(32) NOT NULL DEFAULT '',
+			provider VARCHAR(100) NOT NULL,
+			certainty VARCHAR(20) NOT NULL DEFAULT 'unknown',
+			lead_id BIGINT UNSIGNED NULL,
+			user_id BIGINT UNSIGNED NULL,
+			created_at DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY match_key (match_key),
+			KEY lead_id (lead_id),
+			KEY created_at (created_at)
+		) {$collate};";
+
 		// Leads passed to salespeople. source plus source_ref stops the same form, order or visit being raised twice.
 		$tables[] = 'CREATE TABLE ' . self::table_name( 'sales_leads' ) . " (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -566,6 +584,7 @@ final class Schema {
 			self::table_name( 'sales_people' ),
 			self::table_name( 'sales_territories' ),
 			self::table_name( 'sales_leads' ),
+			self::table_name( 'match_verdicts' ),
 		);
 	}
 

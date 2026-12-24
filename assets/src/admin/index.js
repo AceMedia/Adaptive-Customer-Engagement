@@ -464,13 +464,45 @@ function AdminShell({ page, alerts = [], onDismissAlert, hideHero = false, child
 		title: __('Adaptive Customer Engagement', 'adaptive-customer-engagement'),
 		description: __('Adaptive Customer Engagement admin surface.', 'adaptive-customer-engagement'),
 	};
+	const [menuOpen, setMenuOpen] = useState(false);
+	const menuButton = useRef(null);
+
+	useEffect(() => setMenuOpen(false), [page]);
 
 	return createElement(
 		'div',
 		{ className: 'ace-admin-shell' },
 		createElement(
 			'aside',
-			{ className: 'ace-admin-sidebar' },
+			{
+				className: `ace-admin-sidebar${menuOpen ? ' is-open' : ''}`,
+				onKeyDown: (event) => {
+					if (event.key === 'Escape' && menuOpen) {
+						setMenuOpen(false);
+						menuButton.current?.focus();
+					}
+				},
+			},
+			// Phones only: names the current page, and opens the full menu.
+			createElement(
+				'button',
+				{
+					type: 'button',
+					ref: menuButton,
+					className: 'ace-admin-menu-toggle',
+					'aria-expanded': menuOpen,
+					'aria-controls': 'ace-admin-nav',
+					onClick: () => setMenuOpen(!menuOpen),
+				},
+				createElement('span', { className: 'ace-admin-menu-toggle__current' },
+					createElement('span', { className: `ace-admin-nav__icon dashicons dashicons-${meta.icon || 'admin-generic'}`, 'aria-hidden': 'true' }),
+					createElement('span', { className: 'ace-admin-nav__label' }, meta.title)
+				),
+				createElement('span', { className: 'ace-admin-menu-toggle__action' },
+					menuOpen ? __('Close', 'adaptive-customer-engagement') : __('Menu', 'adaptive-customer-engagement'),
+					createElement('span', { className: `dashicons dashicons-arrow-${menuOpen ? 'up' : 'down'}-alt2`, 'aria-hidden': 'true' })
+				)
+			),
 			createElement(
 				'div',
 				{ className: 'ace-admin-brand' },
@@ -529,7 +561,7 @@ function AdminShell({ page, alerts = [], onDismissAlert, hideHero = false, child
 function AdminSidebarNavigation({ page }) {
 	return createElement(
 		'nav',
-		{ className: 'ace-admin-nav', 'aria-label': __('Adaptive Customer Engagement navigation', 'adaptive-customer-engagement') },
+		{ id: 'ace-admin-nav', className: 'ace-admin-nav', 'aria-label': __('Adaptive Customer Engagement navigation', 'adaptive-customer-engagement') },
 		NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => !(config.hiddenPages || []).includes(item)) }))
 			.filter((group) => group.items.length)
 			.map((group, index) =>
@@ -548,6 +580,7 @@ function AdminSidebarNavigation({ page }) {
 								key: item,
 								className: `ace-admin-nav__link${page === item ? ' is-active' : ''}`,
 								href: getAdminPageUrl(item),
+								'aria-current': page === item ? 'page' : undefined,
 							},
 							createElement('span', { className: `ace-admin-nav__icon dashicons dashicons-${PAGE_META[item]?.icon || 'admin-generic'}`, 'aria-hidden': 'true' }),
 							createElement('span', { className: 'ace-admin-nav__label' }, PAGE_META[item]?.title || item)

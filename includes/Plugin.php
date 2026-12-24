@@ -137,6 +137,8 @@ final class Plugin {
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Reminders() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Report() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\RepWorkspace() )->register();
+		( new \ACE\AdaptiveCustomerEngagement\Admin\DashboardWidgets() )->register();
+		( new \ACE\AdaptiveCustomerEngagement\Enrichment\MatchEvidence() )->register();
 		add_action( 'admin_post_ace_export_sessions', array( $admin, 'export_sessions' ) );
 		add_action( 'admin_post_ace_export_companies', array( $admin, 'export_companies' ) );
 		add_action( 'admin_post_ace_export_calls', array( $admin, 'export_calls' ) );

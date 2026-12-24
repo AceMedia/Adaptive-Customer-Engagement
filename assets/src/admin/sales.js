@@ -430,6 +430,101 @@ const csvCell = ( value ) => {
 	return `"${ ( /^[=+\-@]/.test( text ) ? `'${ text }` : text ).replace( /"/g, '""' ) }"`;
 };
 
+const WRONG_NOTES = [
+	[ 'different_company', __( 'It was a different company', TD ) ],
+	[ 'is_isp', __( 'It is an internet or hosting provider', TD ) ],
+	[ 'is_personal', __( 'It was a private individual', TD ) ],
+	[ 'moved', __( 'The company has moved', TD ) ],
+	[ 'closed', __( 'The company has closed', TD ) ],
+];
+
+/** Why a visit was linked to a company, and the chance to say whether that is right. */
+function MatchEvidence( { lead, review, label, busy, when, onVerdict } ) {
+	const [ asking, setAsking ] = useState( false );
+	const [ reason, setReason ] = useState( WRONG_NOTES[ 0 ][ 0 ] );
+	const { match } = lead;
+	const company = lead.contact_company || __( 'an unnamed company', TD );
+	const facts = [
+		match.provider && sprintf( /* translators: %s: where the match came from */ __( 'Matched by: %s', TD ), match.provider ),
+		label && sprintf( /* translators: %s: how sure the match is */ __( 'Match strength: %s', TD ), label ),
+		match.expires_at && sprintf( match.expired ? /* translators: %s: date */ __( 'Answer ran out: %s', TD ) : /* translators: %s: date */ __( 'Answer good until: %s', TD ), when( match.expires_at ) ),
+		match.declared_at && sprintf( /* translators: %s: date */ __( 'Someone on this connection gave this company name: %s', TD ), when( match.declared_at ) ),
+		match.premises && sprintf( /* translators: %s: address */ __( 'Premises: %s', TD ), match.premises ),
+	].filter( Boolean );
+	return (
+		<div className={ `ace-sales__review${ review || match.conflict ? '' : ' is-quiet' }` } role="group" aria-label={ __( 'Company match', TD ) }>
+			<strong>{ match.verdict === 'right' ? __( 'Marked as the right company', TD ) : match.verdict === 'wrong' ? __( 'Marked as the wrong company', TD ) : sprintf( /* translators: %s: company name */ __( 'Is %s the right company?', TD ), company ) }</strong>
+			{ review && <span>{ __( 'Nobody has been alerted about this lead yet.', TD ) }</span> }
+			<ul className="ace-sales__facts">{ facts.map( ( fact ) => <li key={ fact }>{ fact }</li> ) }</ul>
+			{ match.conflict && <span className="ace-sales__conflict">{ sprintf( /* translators: %s: company name */ __( 'Does not agree: someone on this connection said they were from %s.', TD ), match.conflict ) }</span> }
+			{ match.credits.length > 0 && <span className="ace-sales__hint">{ match.credits.join( ' ' ) }</span> }
+			{ ! match.verdict && ! asking && (
+				<div className="ace-sales__actions">
+					<Button variant={ review ? 'primary' : 'secondary' } disabled={ busy } onClick={ () => onVerdict( { match: 'right' }, __( 'Marked as the right company.', TD ) ) }>{ __( 'Right company', TD ) }</Button>
+					<Button variant="secondary" disabled={ busy } onClick={ () => setAsking( true ) }>{ __( 'Wrong company', TD ) }</Button>
+				</div>
+			) }
+			{ ! match.verdict && asking && (
+				<>
+					<SelectControl __nextHasNoMarginBottom label={ __( 'What is wrong with it?', TD ) } help={ __( 'This closes the lead and takes the company off visits from the same connection.', TD ) } value={ reason } options={ WRONG_NOTES.map( ( [ value, text ] ) => ( { value, label: text } ) ) } onChange={ setReason } />
+					<div className="ace-sales__actions">
+						<Button variant="primary" isDestructive disabled={ busy } isBusy={ busy } onClick={ () => onVerdict( { match: 'wrong', match_note: reason }, __( 'Lead closed as the wrong company.', TD ) ) }>{ __( 'Remove the match', TD ) }</Button>
+						<Button variant="tertiary" disabled={ busy } onClick={ () => setAsking( false ) }>{ __( 'Cancel', TD ) }</Button>
+					</div>
+				</>
+			) }
+		</div>
+	);
+}
+
+/** How often each source of company matches turns out right. */
+function AccuracyPanel() {
+	const [ days, setDays ] = useState( 90 );
+	const [ rows, setRows ] = useState( null );
+	const [ failed, setFailed ] = useState( '' );
+	useEffect( () => {
+		let current = true;
+		setRows( null );
+		setFailed( '' );
+		api( `/admin/sales/accuracy?days=${ days }` ).then( ( next ) => current && setRows( next ) ).catch( ( failure ) => current && setFailed( failure.message || __( 'The figures could not be loaded.', TD ) ) );
+		return () => {
+			current = false;
+		};
+	}, [ days ] );
+	const levels = { confirmed: __( 'Confirmed', TD ), likely: __( 'Likely', TD ), weak: __( 'Weak', TD ), unknown: __( 'Unknown', TD ) };
+	return (
+		<div className="ace-sales__form">
+			<h3>{ __( 'How accurate company matches are', TD ) }</h3>
+			<p className="ace-sales__hint">{ __( 'A match is checked when you mark it right or wrong, or when the visitor later says who they are. Answers counts named answers still held, including any that have run out. A share is shown once 10 matches have been checked.', TD ) }</p>
+			<SelectControl __nextHasNoMarginBottom label={ __( 'Matches from', TD ) } value={ days } options={ [ { value: 30, label: __( 'The last 30 days', TD ) }, { value: 90, label: __( 'The last 90 days', TD ) }, { value: 365, label: __( 'The last year', TD ) } ] } onChange={ ( value ) => setDays( Number( value ) ) } />
+			{ failed && <Notice status="error" isDismissible={ false }>{ failed }</Notice> }
+			{ ! rows && ! failed && <Spinner /> }
+			{ rows && ! rows.length && <p>{ __( 'No company matches in this time.', TD ) }</p> }
+			{ rows && rows.length > 0 && (
+				<div className="ace-sales__tablewrap" role="region" aria-label={ __( 'How accurate company matches are', TD ) } tabIndex={ 0 }>
+					<table className="ace-sales__report">
+						<thead><tr>{ [ __( 'Matched by', TD ), __( 'Strength', TD ), __( 'Share right', TD ), __( 'Checked', TD ), __( 'Right', TD ), __( 'Wrong', TD ), __( 'Answers', TD ), __( 'Run out', TD ) ].map( ( heading ) => <th key={ heading } scope="col">{ heading }</th> ) }</tr></thead>
+						<tbody>
+							{ rows.map( ( row ) => {
+								const right = row.staff_right + row.declared_right;
+								const checked = right + row.staff_wrong + row.declared_wrong;
+								return (
+									<tr key={ row.provider + row.certainty }>
+										<th scope="row">{ row.provider }</th><td>{ levels[ row.certainty ] || row.certainty }</td>
+										<td>{ checked >= 10 ? `${ Math.round( ( right / checked ) * 100 ) }%` : __( 'Too few', TD ) }</td>
+										<td>{ checked }</td><td>{ right }</td><td>{ checked - right }</td>
+										<td>{ row.answers }</td><td>{ row.expired }</td>
+									</tr>
+								);
+							} ) }
+						</tbody>
+					</table>
+				</div>
+			) }
+		</div>
+	);
+}
+
 function ReportPanel() {
 	const [ days, setDays ] = useState( 30 );
 	const [ report, setReport ] = useState( null );
@@ -626,20 +721,10 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 					</button>
 					{ open === lead.id && (
 						<>
-							{ review && (
-								<div className="ace-sales__review" role="group" aria-label={ __( 'Check the match', TD ) }>
-									<strong>{ __( 'Is this the right company?', TD ) }</strong>
-									<span>{ sprintf( /* translators: 1: company name, 2: how sure the match is */ __( 'This visit was matched to %1$s. Match strength: %2$s. Nobody has been alerted yet.', TD ), lead.contact_company || __( 'an unnamed company', TD ), matchLabel || __( 'Unknown', TD ) ) }</span>
-									<div className="ace-sales__actions">
-										<Button variant="primary" disabled={ isSaving } onClick={ () => update( lead.id, { match_ok: true }, __( 'Match accepted. The lead now counts as a normal lead.', TD ) ) }>{ __( 'Match looks right', TD ) }</Button>
-										<Button variant="secondary" disabled={ isSaving } onClick={ () => update( lead.id, { status: 'closed', note: [ __( 'Closed: not the right company.', TD ), note ].filter( Boolean ).join( ' ' ) }, __( 'Lead closed as the wrong company.', TD ) ) }>{ __( 'Not this company', TD ) }</Button>
-									</div>
-								</div>
-							) }
+							{ lead.match && <MatchEvidence lead={ lead } review={ review } label={ matchLabel } busy={ isSaving } when={ when } onVerdict={ ( change, done ) => update( lead.id, change, done ) } /> }
 							<span>{ [ lead.contact_name, lead.contact_email, lead.contact_phone ].filter( Boolean ).join( ' · ' ) }</span>
 							<span>{ [ lead.item_count > 0 && sprintf( /* translators: %d: items */ __( '%d items', TD ), lead.item_count ), Number( lead.order_total ) > 0 && Number( lead.order_total ).toLocaleString( undefined, { style: 'currency', currency: 'GBP' } ) ].filter( Boolean ).join( ' · ' ) }</span>
 							{ lead.summary && <span>{ lead.summary }</span> }
-							{ lead.match && <span>{ [ sprintf( /* translators: %s: how sure the match is */ __( 'Company match: %s', TD ), matchLabel.toLowerCase() ), ...lead.match.credits ].join( ' · ' ) }</span> }
 							<span>{ lead.reasons.map( ( reason ) => REASONS[ reason ] || reason ).join( ', ' ) }{ Number( lead.website_introduction ) ? ` · ${ __( 'Website introduction', TD ) }` : '' }{ Number( lead.existing_client ) ? ` · ${ __( 'Existing customer', TD ) }` : '' }</span>
 							<SelectControl
 								__nextHasNoMarginBottom
@@ -1188,7 +1273,7 @@ export default function SalesView( { active } ) {
 						<LeadsPanel people={ people } groups={ groups } brands={ brands } territories={ territories } webhook={ data.webhook } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
 					) }
 
-					{ tab === 'report' && <ReportPanel /> }
+					{ tab === 'report' && <><ReportPanel /><AccuracyPanel /></> }
 
 					{ tab === 'catalogue' && (
 						<CataloguePanel key={ JSON.stringify( data.catalogue ) } catalogue={ data.catalogue } shopBrands={ data.shop_brands || [] } busy={ busy } onSave={ ( form ) => run( () => api( '/admin/sales/catalogue', 'POST', form ) ) } />

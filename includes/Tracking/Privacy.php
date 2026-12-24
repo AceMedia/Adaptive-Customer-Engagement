@@ -282,6 +282,7 @@ final class Privacy {
 			'events_deleted'     => $this->delete_in_batches( "DELETE FROM {$events_table} WHERE occurred_at < %s", $session_cutoff ),
 			'sessions_deleted'   => $this->delete_in_batches( "DELETE FROM {$sessions_table} WHERE last_seen < %s", $session_cutoff ),
 			'bot_sessions_deleted' => $this->delete_in_batches( "DELETE FROM {$sessions_table} WHERE ( is_bot = 1 OR ignored = 1 ) AND last_seen < %s", $bot_cutoff ),
+			'verdicts_deleted'   => $this->delete_in_batches( 'DELETE FROM ' . Schema::table_name( 'match_verdicts' ) . ' WHERE created_at < %s', $session_cutoff ),
 			'enrichment_deleted' => $this->delete_in_batches( "DELETE FROM {$enrichment_table} WHERE expires_at < %s", $now ),
 			'form_submissions_deleted' => $this->purge_expired_forms( $forms_table, $form_cutoff ),
 			'unverified_addresses_deleted' => $this->delete_in_batches( "DELETE FROM {$addresses_table} WHERE public_premises = 0 AND captured_at < %s", $address_cutoff ),

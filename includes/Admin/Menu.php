@@ -12,8 +12,8 @@ use ACE\AdaptiveCustomerEngagement\Security\Capabilities;
 defined( 'ABSPATH' ) || exit;
 
 final class Menu {
-	private const TOP_LEVEL_SLUG = 'adaptive-customer-engagement-dashboard';
-	private const PAGE_SLUG_PREFIX = 'adaptive-customer-engagement-';
+	public const TOP_LEVEL_SLUG = 'adaptive-customer-engagement-dashboard';
+	public const PAGE_SLUG_PREFIX = 'adaptive-customer-engagement-';
 
 	/**
 	 * Pages that change configuration, kept to administrators. Everything else is
