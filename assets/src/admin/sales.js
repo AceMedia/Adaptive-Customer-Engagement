@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { withRoughAreas } from './rough-areas';
 
 const config = window.ACEAdminConfig || {};
 const TD = 'adaptive-customer-engagement';
@@ -211,6 +212,7 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 
 		instance.on( 'load', async () => {
 			const data = await window.fetch( outlines ).then( ( response ) => response.json() );
+			data.features = withRoughAreas( data.features );
 			features.current = data.features;
 			instance.addSource( 'districts', { type: 'geojson', data, promoteId: 'district' } );
 			instance.addLayer( { id: 'district-fill', type: 'fill', source: 'districts', paint: { 'fill-color': [ 'coalesce', [ 'get', 'colour' ], '#ced4da' ], 'fill-opacity': [ 'coalesce', [ 'get', 'opacity' ], 0.15 ] } } );
@@ -338,11 +340,13 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 		const byDistrict = {};
 		const unplaced = [];
 		leads.filter( ( lead ) => leadKinds.includes( lead.kind ) ).forEach( ( lead ) => {
-			const district = outwardOf( lead.postcode );
+			// A district with no outline of its own falls back to its area's rough shape, if there is one.
+			const exact = outwardOf( lead.postcode );
+			const district = centres.current[ exact ] ? exact : ( exact.match( /^[A-Z]+/ ) || [ '' ] )[ 0 ];
 			if ( centres.current[ district ] ) {
 				( byDistrict[ district ] = byDistrict[ district ] || [] ).push( lead );
 			} else {
-				unplaced.push( district || '?' );
+				unplaced.push( exact || '?' );
 			}
 		} );
 		if ( onUnplaced ) {
