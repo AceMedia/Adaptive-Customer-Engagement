@@ -133,7 +133,7 @@ final class TerritoryResolver {
 	 * @param string                           $country     Country code.
 	 * @param string                           $today       Date as Y-m-d.
 	 * @param string                           $brand       Brand slug, or '' when unknown.
-	 * @return array{person: ?array, territory: ?array, reason: string, fallback: bool, tried: array}
+	 * @return array{person: ?array, territory: ?array, reason: string, fallback: bool, tried: array, covering_for?: array}
 	 */
 	public static function resolve( string $postcode, string $product, array $territories, array $people, string $country = 'GB', string $today = '', string $brand = '' ): array {
 		$today   = $today ?: gmdate( 'Y-m-d' );
@@ -179,6 +179,18 @@ final class TerritoryResolver {
 			foreach ( self::candidates( $territory, $people, $product, $brand ) as $person ) {
 				if ( ! self::is_available( $person, $today ) ) {
 					$tried[] = (int) $person['id'];
+					// Someone away can name a colleague to take their leads until they are back.
+					$cover = $people[ (int) ( $person['settings']['cover_id'] ?? 0 ) ] ?? null;
+					if ( 'away' === ( $person['status'] ?? '' ) && $cover && self::is_available( $cover, $today ) ) {
+						return array(
+							'person'       => $cover,
+							'territory'    => $territory,
+							'reason'       => 'cover',
+							'fallback'     => true,
+							'tried'        => $tried,
+							'covering_for' => $person,
+						);
+					}
 					$reason  = 'nobody_available';
 					continue;
 				}

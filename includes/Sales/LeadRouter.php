@@ -48,6 +48,10 @@ final class LeadRouter {
 				'notify'           => in_array( $notify, array( 'immediate', 'digest', 'none' ), true ) ? $notify : 'immediate',
 				'digest_hour'      => min( 23, absint( $data['digest_hour'] ?? LeadClassifier::DEFAULTS['digest_hour'] ) ),
 				'unassigned_email' => sanitize_email( (string) ( $data['unassigned_email'] ?? '' ) ),
+				'remind_hot_hours'  => round( max( 0, (float) ( $data['remind_hot_hours'] ?? LeadClassifier::DEFAULTS['remind_hot_hours'] ) ), 1 ),
+				'remind_warm_hours' => round( max( 0, (float) ( $data['remind_warm_hours'] ?? LeadClassifier::DEFAULTS['remind_warm_hours'] ) ), 1 ),
+				'escalate_hours'    => round( max( 0, (float) ( $data['escalate_hours'] ?? LeadClassifier::DEFAULTS['escalate_hours'] ) ), 1 ),
+				'remind_weekends'   => empty( $data['remind_weekends'] ) ? 0 : 1,
 			),
 			false
 		);
@@ -277,6 +281,10 @@ final class LeadRouter {
 			'created_at'           => $now,
 			'updated_at'           => $now,
 		);
+		if ( 'cover' === $route['reason'] && ! empty( $route['covering_for'] ) ) {
+			// Keeps a record of who the lead was meant for.
+			$row['notes'] = wp_json_encode( array( array( 'at' => $now, 'by' => '', 'text' => sprintf( 'Sent to %1$s while %2$s is away.', $route['person']['name'], $route['covering_for']['name'] ) ) ) );
+		}
 		if ( ! $wpdb->insert( $table, $row ) ) {
 			return 0;
 		}
@@ -434,7 +442,7 @@ final class LeadRouter {
 		return admin_url( 'admin.php?page=adaptive-customer-engagement-sales&ace_tab=leads' );
 	}
 
-	private function send( string $to, string $subject, string $body ): bool {
+	public function send( string $to, string $subject, string $body ): bool {
 		$args   = array( 'to' => $to, 'subject' => $subject, 'body' => $body );
 		/** Short-circuit the send (tests, other mailers). Return true or false to skip wp_mail(). */
 		$result = apply_filters( 'ace_sales_lead_mail', null, $args );
@@ -513,6 +521,8 @@ final class LeadRouter {
 				self::notes( $row )
 			),
 			'contacted_at'    => $iso( $row['contacted_at'] ?? '' ),
+			'reminded_at'     => $iso( $row['reminded_at'] ?? '' ),
+			'escalated_at'    => $iso( $row['escalated_at'] ?? '' ),
 			'created_at'      => $iso( $row['created_at'] ),
 			'updated_at'      => $iso( $row['updated_at'] ),
 		);

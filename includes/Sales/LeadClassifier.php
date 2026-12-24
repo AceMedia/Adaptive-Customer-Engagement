@@ -19,6 +19,11 @@ final class LeadClassifier {
 		'notify'           => 'immediate',
 		'digest_hour'      => 17,
 		'unassigned_email' => '',
+		// Hours a lead may wait before its owner is reminded, then before the manager is told. 0 switches a step off.
+		'remind_hot_hours'  => 4,
+		'remind_warm_hours' => 48,
+		'escalate_hours'    => 24,
+		'remind_weekends'   => 0,
 	);
 
 	private const PUBLIC_BODY_TYPES = array( 'government', 'education' );

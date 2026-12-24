@@ -92,6 +92,8 @@ Any of:
   "territory_id": 5,
   "notes": [ { "at": "2026-12-24T09:30:00+00:00", "by": "Alex Reed", "text": "Ordered by phone." } ],
   "contacted_at": "2026-12-24T09:30:00+00:00",
+  "reminded_at": null,
+  "escalated_at": null,
   "created_at": "2026-12-23T14:02:11+00:00",
   "updated_at": "2026-12-24T09:30:00+00:00"
 }

@@ -10,7 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Database;
 defined( 'ABSPATH' ) || exit;
 
 final class Schema {
-	public const SCHEMA_VERSION        = '0.1.20';
+	public const SCHEMA_VERSION        = '0.1.21';
 	public const SCHEMA_VERSION_OPTION = 'ace_schema_version';
 
 	/**
@@ -406,6 +406,8 @@ final class Schema {
 			notified_at DATETIME NULL,
 			digest_sent_at DATETIME NULL,
 			contacted_at DATETIME NULL,
+			reminded_at DATETIME NULL,
+			escalated_at DATETIME NULL,
 			outcome VARCHAR(8) NULL,
 			notes LONGTEXT NULL,
 			created_at DATETIME NOT NULL,

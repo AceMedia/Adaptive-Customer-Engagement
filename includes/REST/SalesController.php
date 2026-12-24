@@ -136,6 +136,7 @@ final class SalesController {
 			array(
 				'reason'    => $result['reason'],
 				'fallback'  => $result['fallback'],
+				'covering_for' => $result['covering_for']['name'] ?? null,
 				'person'    => $result['person'] ? array( 'id' => $result['person']['id'], 'name' => $result['person']['name'] ) : null,
 				'territory' => $result['territory'] ? array( 'id' => $result['territory']['id'], 'name' => $result['territory']['name'] ) : null,
 				'tried'     => $result['tried'],

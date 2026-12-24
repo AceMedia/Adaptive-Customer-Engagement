@@ -340,6 +340,7 @@ final class SalesRepository {
 			'hot_min_items' => absint( $settings['hot_min_items'] ?? 0 ),
 			'hot_min_total' => round( max( 0, (float) ( $settings['hot_min_total'] ?? 0 ) ), 2 ),
 			'notify'        => in_array( $notify, array( 'immediate', 'digest', 'none' ), true ) ? $notify : '',
+			'cover_id'      => absint( $settings['cover_id'] ?? 0 ),
 		);
 	}
 

@@ -44,6 +44,19 @@ $r = R::resolve( 'S65 1AA', 'bins', $territories, $people, 'GB', '2027-01-04' );
 check( 'rotherham away falls over', $r['person']['id'] ?? null, 1 );
 check( 'marked fallback', $r['fallback'], true );
 check( 'tried list', $r['tried'], array( 3 ) );
+
+// Holiday cover: someone away names a colleague, who takes the lead until the return date.
+$covered                         = $people;
+$covered[3]['settings']          = array( 'cover_id' => 2 );
+$r = R::resolve( 'S65 1AA', 'bins', $territories, $covered, 'GB', '2027-01-04' );
+check( 'cover takes the lead', $r['person']['id'] ?? null, 2 );
+check( 'cover reason', $r['reason'], 'cover' );
+check( 'cover names who is away', $r['covering_for']['id'] ?? null, 3 );
+$r = R::resolve( 'S65 1AA', 'bins', $territories, $covered, 'GB', '2027-01-11' );
+check( 'cover ends after the return date', array( $r['person']['id'] ?? null, $r['reason'] ), array( 3, 'matched' ) );
+$covered[3]['settings']['cover_id'] = 4;
+$r = R::resolve( 'S65 1AA', 'bins', $territories, $covered, 'GB', '2027-01-04' );
+check( 'cover who is off is skipped', $r['person']['id'] ?? null, 1 );
 $r = R::resolve( 'S65 1AA', 'bins', $territories, $people, 'GB', '2027-01-11' );
 check( 'rotherham back from holiday', $r['person']['id'] ?? null, 3 );
 $r = R::resolve( 'S65 1AA', 'machinery', $territories, $people, 'GB', '2027-01-04' );

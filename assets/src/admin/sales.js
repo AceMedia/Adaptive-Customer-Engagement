@@ -503,6 +503,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 					<button type="button" className="ace-sales__leadhead" aria-expanded={ open === lead.id } onClick={ () => { setOpen( open === lead.id ? 0 : lead.id ); setNote( '' ); } }>
 						<strong>
 							<span className="ace-sales__badge">{ lead.kind === 'hot' ? __( 'Hot', TD ) : __( 'Warm', TD ) }</span>
+							{ lead.status === 'new' && lead.reminded_at && <span className="ace-sales__badge is-overdue">{ lead.escalated_at ? __( 'Overdue, manager told', TD ) : __( 'Overdue', TD ) }</span> }
 							{ lead.contact_company || lead.contact_name || lead.postcode || __( 'Unknown', TD ) }
 						</strong>
 						<span>{ [ when( lead.created_at ), statusLabel( lead ), names[ lead.person_id ] || __( 'Nobody yet', TD ), lead.postcode, groups[ lead.product_group ], brands[ lead.brand ], lead.notes.length > 0 && sprintf( /* translators: %d: notes */ _n( '%d note', '%d notes', lead.notes.length, TD ), lead.notes.length ) ].filter( Boolean ).join( ' · ' ) }</span>
@@ -556,6 +557,12 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 					<TextControl __nextHasNoMarginBottom type="number" min="1" label={ __( 'Warm after this many product pages in a day', TD ) } value={ form.warm_min_views } onChange={ ( value ) => setForm( { ...form, warm_min_views: Number( value ) } ) } />
 					<TextControl __nextHasNoMarginBottom type="number" min="0" max="23" label={ __( 'Send the digest at this hour (0 to 23)', TD ) } value={ form.digest_hour } onChange={ ( value ) => setForm( { ...form, digest_hour: Number( value ) } ) } />
 					<TextControl __nextHasNoMarginBottom type="email" label={ __( 'Send leads nobody covers to', TD ) } value={ form.unassigned_email } onChange={ ( value ) => setForm( { ...form, unassigned_email: value } ) } />
+					<h3>{ __( 'Reminders', TD ) }</h3>
+					<p className="ace-sales__hint">{ __( 'A lead still waiting for a reply is chased by email, on working days between 8am and 6pm. 0 switches a step off.', TD ) }</p>
+					<TextControl __nextHasNoMarginBottom type="number" min="0" step="0.5" label={ __( 'Remind the salesperson about a hot lead after this many hours', TD ) } value={ form.remind_hot_hours } onChange={ ( value ) => setForm( { ...form, remind_hot_hours: Number( value ) } ) } />
+					<TextControl __nextHasNoMarginBottom type="number" min="0" step="0.5" label={ __( 'Remind them about a warm lead after this many hours', TD ) } value={ form.remind_warm_hours } onChange={ ( value ) => setForm( { ...form, remind_warm_hours: Number( value ) } ) } />
+					<TextControl __nextHasNoMarginBottom type="number" min="0" step="0.5" label={ __( 'Then tell the manager after this many more hours', TD ) } help={ __( 'Goes to the address for leads nobody covers.', TD ) } value={ form.escalate_hours } onChange={ ( value ) => setForm( { ...form, escalate_hours: Number( value ) } ) } />
+					<ToggleControl __nextHasNoMarginBottom label={ __( 'Send reminders at weekends too', TD ) } checked={ !! Number( form.remind_weekends ) } onChange={ ( on ) => setForm( { ...form, remind_weekends: on ? 1 : 0 } ) } />
 					<Button variant="primary" disabled={ busy } onClick={ () => onSaveDefaults( form ) }>{ __( 'Save lead settings', TD ) }</Button>
 					<h3>{ __( 'Send leads to another system', TD ) }</h3>
 					<p className="ace-sales__hint">{ __( 'Each new lead and each change is posted to this address as JSON, signed with the secret below. Leave it empty to send nothing. Other systems can also read and add leads through the API, signed in with a WordPress application password.', TD ) }</p>
@@ -942,6 +949,7 @@ export default function SalesView( { active } ) {
 												{ item.product_groups.map( ( slug ) => groups[ slug ] || slug ).join( ', ' ) || __( 'All products', TD ) }
 												{ !! ( item.brands || [] ).length && ` · ${ item.brands.map( ( slug ) => brands[ slug ] || slug ).join( ', ' ) }` }
 												{ item.status !== 'available' && ` · ${ item.status === 'away' ? __( 'away', TD ) : __( 'leads off', TD ) }` }
+												{ item.status === 'away' && people.some( ( one ) => one.id === Number( item.settings?.cover_id ) ) && ` · ${ sprintf( /* translators: %s: a salesperson's name */ __( 'covered by %s', TD ), people.find( ( one ) => one.id === Number( item.settings.cover_id ) ).name ) }` }
 											</span>
 										</button>
 									</li>
@@ -981,7 +989,17 @@ export default function SalesView( { active } ) {
 								onChange={ ( status ) => setPerson( { ...person, status } ) }
 							/>
 							{ person.status === 'away' && (
-								<TextControl __nextHasNoMarginBottom type="date" label={ __( 'Away until (last day off)', TD ) } value={ person.away_until || '' } onChange={ ( away ) => setPerson( { ...person, away_until: away } ) } />
+								<>
+									<TextControl __nextHasNoMarginBottom type="date" label={ __( 'Away until (last day off)', TD ) } value={ person.away_until || '' } onChange={ ( away ) => setPerson( { ...person, away_until: away } ) } />
+									<SelectControl
+										__nextHasNoMarginBottom
+										label={ __( 'Who takes their leads while away', TD ) }
+										help={ __( 'With nobody chosen, leads go to the next person who covers the area, or to the address for leads nobody covers.', TD ) }
+										value={ person.settings?.cover_id || 0 }
+										options={ [ { value: 0, label: __( 'Nobody in particular', TD ) }, ...people.filter( ( one ) => one.id !== person.id ).map( ( one ) => ( { value: one.id, label: one.name } ) ) ] }
+										onChange={ ( value ) => setPerson( { ...person, settings: { ...person.settings, cover_id: Number( value ) } } ) }
+									/>
+								</>
 							) }
 							<h4>{ __( 'What counts as a hot lead for them', TD ) }</h4>
 							<TextControl __nextHasNoMarginBottom type="number" min="0" label={ __( 'Items in basket, at least', TD ) } help={ __( '0 uses the site default.', TD ) } value={ person.settings?.hot_min_items || 0 } onChange={ ( value ) => setPerson( { ...person, settings: { ...person.settings, hot_min_items: Number( value ) } } ) } />
@@ -1025,7 +1043,7 @@ export default function SalesView( { active } ) {
 							{ test.result && (
 								<Notice status={ test.result.person ? 'success' : 'warning' } isDismissible={ false }>
 									{ test.result.person
-										? `${ test.result.person.name } · ${ test.result.territory?.name }${ test.result.fallback ? ` · ${ __( 'cover for someone unavailable', TD ) }` : '' }`
+										? `${ test.result.person.name } · ${ test.result.territory?.name }${ test.result.covering_for ? ` · ${ sprintf( /* translators: %s: a salesperson's name */ __( 'covering for %s, who is away', TD ), test.result.covering_for ) }` : test.result.fallback ? ` · ${ __( 'cover for someone unavailable', TD ) }` : '' }`
 										: reasons[ test.result.reason ] || test.result.reason }
 								</Notice>
 							) }
