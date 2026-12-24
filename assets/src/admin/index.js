@@ -5755,10 +5755,11 @@ function SettingsView({ section = 'settings', active }) {
 						{ label: __('keyless (free — DNS + RDAP, no account)', 'adaptive-customer-engagement'), value: 'keyless' },
 						{ label: 'ipregistry', value: 'ipregistry' },
 						{ label: 'ipinfo', value: 'ipinfo' },
+						...Object.entries(config.extraProviders || {}).map(([value, label]) => ({ label, value })),
 					],
 					onChange: (next) => setEnrichment({ provider: next }),
 				}),
-				settings.enrichment.provider !== 'keyless' && createElement(TextControl, { label: __('API key', 'adaptive-customer-engagement'), type: 'password', value: settings.enrichment.api_key, onChange: (next) => setEnrichment({ api_key: next }) }),
+				settings.enrichment.provider !== 'keyless' && !(config.extraProviders || {})[settings.enrichment.provider] && createElement(TextControl, { label: __('API key', 'adaptive-customer-engagement'), type: 'password', value: settings.enrichment.api_key, onChange: (next) => setEnrichment({ api_key: next }) }),
 			),
 			!enrichmentProviderChosen
 				? createElement(Notice, { status: 'info', isDismissible: false }, __('Choose an enrichment provider to reveal the live enrichment settings.', 'adaptive-customer-engagement'))

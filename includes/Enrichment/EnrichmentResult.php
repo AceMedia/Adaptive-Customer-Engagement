@@ -38,6 +38,8 @@ final class EnrichmentResult {
 	public $confidence = 'unknown';
 	/** @var array<string, mixed> */
 	public $raw = array();
+	/** @var array<string, mixed> Details a provider wants kept with the result. Plain values only; never personal data. */
+	public $extra = array();
 	/** @var string|null Safe provider failure code. */
 	public $error_code;
 	/** @var int Provider retry hint in seconds. */
@@ -94,6 +96,29 @@ final class EnrichmentResult {
 		return $safe;
 	}
 
+	/**
+	 * Keep provider extras to plain text, numbers and booleans, a few levels deep.
+	 *
+	 * @param array<mixed> $extra Extras.
+	 * @return array<mixed>
+	 */
+	public static function safe_extra( array $extra, int $depth = 0 ): array {
+		$safe = array();
+		foreach ( array_slice( $extra, 0, 40, true ) as $key => $value ) {
+			$key = is_int( $key ) ? $key : sanitize_key( (string) $key );
+			if ( is_array( $value ) ) {
+				if ( $depth < 3 ) {
+					$safe[ $key ] = self::safe_extra( $value, $depth + 1 );
+				}
+			} elseif ( is_bool( $value ) || is_int( $value ) || is_float( $value ) || null === $value ) {
+				$safe[ $key ] = $value;
+			} elseif ( is_string( $value ) ) {
+				$safe[ $key ] = mb_substr( sanitize_text_field( $value ), 0, 300 );
+			}
+		}
+		return $safe;
+	}
+
 	/** Identify a legacy provider response even if local confirmation changed its source. */
 	public static function looks_like_provider_raw( array $raw ): bool {
 		foreach ( array( 'ip', 'ptr', 'connection', 'security', 'privacy', 'rdap', 'cymru', 'asname', 'hostname', 'network_kind', 'asn_type' ) as $key ) {
@@ -125,6 +150,7 @@ final class EnrichmentResult {
 			'is_proxy'       => $this->is_proxy,
 			'confidence'     => $this->confidence,
 			'raw'            => self::safe_raw( $this->raw ),
+			'extra'          => self::safe_extra( $this->extra ),
 			'error_code'     => $this->error_code,
 			'retry_after'    => $this->retry_after,
 		);
@@ -161,6 +187,7 @@ final class EnrichmentResult {
 				$result->raw['ptr_domain_match'] = strtolower( $result->company_domain ) === DnsIntel::registrable_domain( $ptr );
 			}
 		}
+		$result->extra          = self::safe_extra( isset( $data['extra'] ) && is_array( $data['extra'] ) ? $data['extra'] : array() );
 		$result->error_code     = ! empty( $data['error_code'] ) ? self::safe_error_code( (string) $data['error_code'] ) : ( isset( $result->raw['error'] ) ? $result->raw['error']['code'] : null );
 		$result->retry_after    = max( 0, (int) ( $data['retry_after'] ?? 0 ) );
 

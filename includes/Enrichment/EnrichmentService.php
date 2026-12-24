@@ -348,6 +348,11 @@ final class EnrichmentService {
 		// Errors are cached briefly so a transient provider outage does not
 		// pin an empty result against this IP for the full cache window.
 		$ttl_seconds = $cache_days * DAY_IN_SECONDS;
+		if ( ! $result->is_error() ) {
+			/** Let a provider say how long its own answer should be kept, in seconds. */
+			$wanted      = apply_filters( 'ace_enrichment_cache_ttl', $ttl_seconds, $result );
+			$ttl_seconds = is_int( $wanted ) && $wanted > 0 ? max( HOUR_IN_SECONDS, min( 180 * DAY_IN_SECONDS, $wanted ) ) : $ttl_seconds;
+		}
 		if ( $result->is_error() ) {
 			$ttl_seconds = apply_filters( 'ace_enrichment_error_ttl', 15 * MINUTE_IN_SECONDS, $result );
 			$ttl_seconds = ( is_int( $ttl_seconds ) || ( is_string( $ttl_seconds ) && ctype_digit( $ttl_seconds ) ) ) && (int) $ttl_seconds > 0 ? (int) $ttl_seconds : 15 * MINUTE_IN_SECONDS;

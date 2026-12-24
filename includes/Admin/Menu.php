@@ -128,6 +128,7 @@ final class Menu {
 					'nonce'        => wp_create_nonce( 'wp_rest' ),
 					'canManagePlaces' => current_user_can( 'manage_options' ) && current_user_can( \ACE\AdaptiveCustomerEngagement\Security\Capabilities::MANAGE_SETTINGS ),
 					'exportNonce'  => wp_create_nonce( 'ace_export_report' ),
+					'extraProviders' => wp_list_pluck( \ACE\AdaptiveCustomerEngagement\Enrichment\ProviderRegistry::extra_providers(), 'label' ),
 					'adminUrl'     => esc_url_raw( ace_adaptive_customer_engagement_make_local_url( admin_url( 'admin.php' ) ) ),
 					'adminPostUrl' => esc_url_raw( ace_adaptive_customer_engagement_make_local_url( admin_url( 'admin-post.php' ) ) ),
 					'page'         => sanitize_key( (string) str_replace( self::PAGE_SLUG_PREFIX, '', $_GET['page'] ?? self::TOP_LEVEL_SLUG ) ),
