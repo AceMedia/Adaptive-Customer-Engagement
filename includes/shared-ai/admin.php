@@ -123,7 +123,7 @@ final class Admin {
 			if ( 'import' === $intent ) {
 				// The upload is read once, as JSON, and never moved or kept. Each part of the upload entry is read and validated on its own;
 				// Service::clean_import() then keeps only the known credential fields and drops everything else in the file.
-				$tmp = isset( $_FILES['credential_file']['tmp_name'] ) && is_string( $_FILES['credential_file']['tmp_name'] ) ? $_FILES['credential_file']['tmp_name'] : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- a server path that must not be altered; only accepted when is_uploaded_file() confirms it below.
+				$tmp = isset( $_FILES['credential_file']['tmp_name'] ) && is_string( $_FILES['credential_file']['tmp_name'] ) ? sanitize_text_field( $_FILES['credential_file']['tmp_name'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- PHP sets this server path and WordPress adds no slashes to $_FILES, so unslashing would corrupt a Windows path; a path the sanitiser changes fails is_uploaded_file() below and the import is refused.
 				$name = isset( $_FILES['credential_file']['name'] ) && is_string( $_FILES['credential_file']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['credential_file']['name'] ) ) : '';
 				$error = isset( $_FILES['credential_file']['error'] ) && is_numeric( $_FILES['credential_file']['error'] ) ? absint( $_FILES['credential_file']['error'] ) : -1;
 				$size = isset( $_FILES['credential_file']['size'] ) && is_numeric( $_FILES['credential_file']['size'] ) ? absint( $_FILES['credential_file']['size'] ) : 0;
