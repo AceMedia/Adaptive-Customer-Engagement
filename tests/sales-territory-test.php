@@ -45,6 +45,12 @@ check( 'rotherham away falls over', $r['person']['id'] ?? null, 1 );
 check( 'marked fallback', $r['fallback'], true );
 check( 'tried list', $r['tried'], array( 3 ) );
 
+// Time off booked ahead starts and ends on its own days.
+$booked = array( 'status' => 'away', 'away_until' => '2027-01-10', 'settings' => array( 'away_from' => '2027-01-05' ) );
+foreach ( array( '2027-01-04' => true, '2027-01-05' => false, '2027-01-10' => false, '2027-01-11' => true ) as $day => $free ) {
+	check( 'booked time off on ' . $day, \ACE\AdaptiveCustomerEngagement\Sales\TerritoryResolver::is_available( $booked, $day ), $free );
+}
+
 // Holiday cover: someone away names a colleague, who takes the lead until the return date.
 $covered                         = $people;
 $covered[3]['settings']          = array( 'cover_id' => 2 );

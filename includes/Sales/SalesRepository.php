@@ -335,12 +335,14 @@ final class SalesRepository {
 	 * @return array<string, mixed>
 	 */
 	private static function clean_settings( array $settings ): array {
+		$from   = (string) ( $settings['away_from'] ?? '' );
 		$notify = (string) ( $settings['notify'] ?? '' );
 		return array(
 			'hot_min_items' => absint( $settings['hot_min_items'] ?? 0 ),
 			'hot_min_total' => round( max( 0, (float) ( $settings['hot_min_total'] ?? 0 ) ), 2 ),
 			'notify'        => in_array( $notify, array( 'immediate', 'digest', 'none' ), true ) ? $notify : '',
 			'cover_id'      => absint( $settings['cover_id'] ?? 0 ),
+			'away_from'     => preg_match( '/^\d{4}-\d{2}-\d{2}$/', $from ) ? $from : '',
 		);
 	}
 

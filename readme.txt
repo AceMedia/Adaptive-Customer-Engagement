@@ -89,6 +89,7 @@ Yes. Set an address under Sales territories, Leads, Lead settings and each new l
 * Prospects list and map, with a dashboard widget, for add-ons that suggest businesses.
 * Product and service insight screen.
 * Company accounts with a named salesperson, next steps, duplicate suggestions and undoable joins. New leads go to the account's own salesperson first.
+* Time off can be booked ahead, and salespeople can search and filter their own leads.
 * What each lead did before getting in touch, on the lead and on the salesperson's own screen.
 * Admin screens keep clear of the edges on phones and tablets, and wide tables scroll inside their own frame.
 * Overdue leads and salespeople who are away are marked on the map. The salesperson's screen works on a phone.

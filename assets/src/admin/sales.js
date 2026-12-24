@@ -89,6 +89,12 @@ function repFor( territory, people, product ) {
 	return null;
 }
 
+// Time off can be booked ahead and ends by itself, so the status alone does not say who is away today.
+const isAway = ( person ) => {
+	const today = new Date( Date.now() - new Date().getTimezoneOffset() * 60000 ).toISOString().slice( 0, 10 );
+	return person.status === 'away' && ( ! person.settings?.away_from || person.settings.away_from <= today ) && ( ! person.away_until || person.away_until >= today );
+};
+
 const repColour = ( person, people ) => PALETTE[ Math.max( 0, people.findIndex( ( one ) => one.id === person.id ) ) % PALETTE.length ];
 
 // The outline of each territory: every district edge that does not have the same territory on both
@@ -1274,7 +1280,7 @@ export default function SalesView( { active, openAccount } ) {
 								</div>
 								<ul>
 									{ people.filter( ( person ) => territories.some( ( item ) => item.enabled && shownProducts.some( ( slug ) => repFor( item, people, slug )?.id === person.id ) ) ).map( ( person ) => (
-										<li key={ person.id }><span className="ace-sales__swatch" style={ { background: repColour( person, people ) } } />{ person.name }{ person.status === 'away' && <em> · { people.some( ( one ) => one.id === Number( person.settings?.cover_id ) ) ? sprintf( /* translators: %s: a salesperson's name */ __( 'away, covered by %s', TD ), people.find( ( one ) => one.id === Number( person.settings.cover_id ) ).name ) : __( 'away', TD ) }</em> }</li>
+										<li key={ person.id }><span className="ace-sales__swatch" style={ { background: repColour( person, people ) } } />{ person.name }{ isAway( person ) && <em> · { people.some( ( one ) => one.id === Number( person.settings?.cover_id ) ) ? sprintf( /* translators: %s: a salesperson's name */ __( 'away, covered by %s', TD ), people.find( ( one ) => one.id === Number( person.settings.cover_id ) ).name ) : __( 'away', TD ) }</em> }</li>
 									) ) }
 									{ shownProducts.length > 1 && <li><span className="ace-sales__swatch is-striped" />{ __( 'Stripes: different reps for the ticked products', TD ) }</li> }
 									{ territories.some( ( item ) => shownProducts.some( ( slug ) => ! repFor( item, people, slug ) ) ) && <li><span className="ace-sales__swatch is-hatched" />{ __( 'Red hatching: no rep for a ticked product', TD ) }</li> }
@@ -1439,8 +1445,9 @@ export default function SalesView( { active, openAccount } ) {
 											<span>
 												{ item.product_groups.map( ( slug ) => groups[ slug ] || slug ).join( ', ' ) || __( 'All products', TD ) }
 												{ !! ( item.brands || [] ).length && ` · ${ item.brands.map( ( slug ) => brands[ slug ] || slug ).join( ', ' ) }` }
-												{ item.status !== 'available' && ` · ${ item.status === 'away' ? __( 'away', TD ) : __( 'leads off', TD ) }` }
-												{ item.status === 'away' && people.some( ( one ) => one.id === Number( item.settings?.cover_id ) ) && ` · ${ sprintf( /* translators: %s: a salesperson's name */ __( 'covered by %s', TD ), people.find( ( one ) => one.id === Number( item.settings.cover_id ) ).name ) }` }
+												{ item.status === 'off' && ` · ${ __( 'leads off', TD ) }` }
+												{ isAway( item ) && ` · ${ __( 'away', TD ) }` }
+												{ isAway( item ) && people.some( ( one ) => one.id === Number( item.settings?.cover_id ) ) && ` · ${ sprintf( /* translators: %s: a salesperson's name */ __( 'covered by %s', TD ), people.find( ( one ) => one.id === Number( item.settings.cover_id ) ).name ) }` }
 											</span>
 										</button>
 									</li>
@@ -1481,6 +1488,7 @@ export default function SalesView( { active, openAccount } ) {
 							/>
 							{ person.status === 'away' && (
 								<>
+									<TextControl __nextHasNoMarginBottom type="date" label={ __( 'Away from (leave empty to start now)', TD ) } value={ person.settings?.away_from || '' } onChange={ ( from ) => setPerson( { ...person, settings: { ...person.settings, away_from: from } } ) } />
 									<TextControl __nextHasNoMarginBottom type="date" label={ __( 'Away until (last day off)', TD ) } value={ person.away_until || '' } onChange={ ( away ) => setPerson( { ...person, away_until: away } ) } />
 									<SelectControl
 										__nextHasNoMarginBottom

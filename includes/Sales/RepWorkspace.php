@@ -259,7 +259,11 @@ final class RepWorkspace {
 		if ( $person ) {
 			$away  = 'away' === sanitize_key( $_POST['status'] ?? '' );
 			$until = sanitize_text_field( wp_unslash( $_POST['away_until'] ?? '' ) );
-			$this->sales->save_person( array_merge( $person, array( 'status' => $away ? 'away' : 'available', 'away_until' => $away ? $until : '' ) ), (int) $person['id'] );
+			$from  = sanitize_text_field( wp_unslash( $_POST['away_from'] ?? '' ) );
+			if ( $from > $until ) {
+				list( $from, $until ) = array( $until, $from );
+			}
+			$this->sales->save_person( array_merge( $person, array( 'status' => $away ? 'away' : 'available', 'away_until' => $away ? $until : '', 'settings' => array( 'away_from' => $away ? $from : '' ) + (array) $person['settings'] ) ), (int) $person['id'] );
 		}
 		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG ) );
 		exit;
@@ -282,7 +286,21 @@ final class RepWorkspace {
 		$label    = static function ( array $row ) use ( $groups, $brands ): string {
 			return implode( ' · ', array_filter( array( $row['postcode'] ?? '', $groups[ $row['product_group'] ?? '' ] ?? '', $brands[ $row['brand'] ?? '' ] ?? '' ) ) );
 		};
-		$away     = 'away' === $person['status'];
+		$today    = current_time( 'Y-m-d' );
+		$from     = (string) ( $person['settings']['away_from'] ?? '' );
+		// Finished time off is over, whatever the record still says.
+		$away     = 'away' === $person['status'] && ( ! $person['away_until'] || $person['away_until'] >= $today );
+		$later    = $away && $from > $today;
+		$day      = static function ( string $date ): string { return mysql2date( get_option( 'date_format' ), $date ); };
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- only narrows the person's own list.
+		$find     = sanitize_text_field( wp_unslash( $_GET['find'] ?? '' ) );
+		$show     = sanitize_key( $_GET['show'] ?? '' );
+		// phpcs:enable
+		$open     = count( $mine );
+		$mine     = array_values( array_filter( $mine, static function ( array $row ) use ( $find, $show, $groups, $brands ): bool {
+			$text = implode( ' ', array( $row['contact_company'], $row['contact_name'], $row['contact_email'], $row['contact_phone'], $row['postcode'], $groups[ (string) $row['product_group'] ] ?? '', $brands[ (string) $row['brand'] ] ?? '' ) );
+			return ( '' === $find || false !== stripos( $text, $find ) ) && ( ! in_array( $show, array( 'new', 'contacted' ), true ) || $row['status'] === $show ) && ( ! in_array( $show, array( 'hot', 'warm' ), true ) || $row['kind'] === $show );
+		} ) );
 		// Only ever matched against this person's own leads below.
 		$history_for = absint( $_GET['history'] ?? 0 ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$accounts    = ( new Accounts( $this->sales ) )->owned_by( (int) $person['id'] );
@@ -308,11 +326,15 @@ final class RepWorkspace {
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:1em 0">
 				<input type="hidden" name="action" value="ace_rep_status" />
 				<?php wp_nonce_field( 'ace_rep_status' ); ?>
-				<?php if ( $away ) : ?>
-					<p><strong><?php echo esc_html( $person['away_until'] ? sprintf( /* translators: %s: date */ __( 'You are marked as away until %s. New leads go to your cover.', 'adaptive-customer-engagement' ), $person['away_until'] ) : __( 'You are marked as away. New leads go to your cover.', 'adaptive-customer-engagement' ) ); ?></strong>
+				<?php if ( $later ) : ?>
+					<p><strong><?php echo esc_html( sprintf( /* translators: 1: first day away, 2: last day away */ __( 'You are away from %1$s to %2$s. New leads go to your cover then.', 'adaptive-customer-engagement' ), $day( $from ), $day( $person['away_until'] ) ) ); ?></strong>
+					<button class="button" name="status" value="available"><?php esc_html_e( 'Cancel', 'adaptive-customer-engagement' ); ?></button></p>
+				<?php elseif ( $away ) : ?>
+					<p><strong><?php echo esc_html( $person['away_until'] ? sprintf( /* translators: %s: date */ __( 'You are marked as away until %s. New leads go to your cover.', 'adaptive-customer-engagement' ), $day( $person['away_until'] ) ) : __( 'You are marked as away. New leads go to your cover.', 'adaptive-customer-engagement' ) ); ?></strong>
 					<button class="button" name="status" value="available"><?php esc_html_e( 'I am back', 'adaptive-customer-engagement' ); ?></button></p>
 				<?php else : ?>
-					<p><label><?php esc_html_e( 'Going away? Back on', 'adaptive-customer-engagement' ); ?> <input type="date" name="away_until" required min="<?php echo esc_attr( current_time( 'Y-m-d' ) ); ?>" /></label>
+					<p><label><?php esc_html_e( 'Going away? First day', 'adaptive-customer-engagement' ); ?> <input type="date" name="away_from" required min="<?php echo esc_attr( $today ); ?>" value="<?php echo esc_attr( $today ); ?>" /></label>
+					<label><?php esc_html_e( 'Last day', 'adaptive-customer-engagement' ); ?> <input type="date" name="away_until" required min="<?php echo esc_attr( $today ); ?>" /></label>
 					<button class="button" name="status" value="away"><?php esc_html_e( 'Mark me as away', 'adaptive-customer-engagement' ); ?></button></p>
 				<?php endif; ?>
 			</form>
@@ -327,9 +349,22 @@ final class RepWorkspace {
 				<?php if ( null !== $figures['reply_hours'] ) : ?><span><strong><?php echo esc_html( $figures['reply_hours'] ); ?></strong> <?php esc_html_e( 'hours to reply, on average', 'adaptive-customer-engagement' ); ?></span><?php endif; ?>
 			</p>
 
-			<h2><?php echo esc_html( sprintf( /* translators: %d: number of leads */ __( 'Your open leads (%d)', 'adaptive-customer-engagement' ), count( $mine ) ) ); ?></h2>
+			<h2><?php echo esc_html( sprintf( /* translators: %d: number of leads */ __( 'Your open leads (%d)', 'adaptive-customer-engagement' ), $open ) ); ?></h2>
+			<?php if ( $open ) : ?>
+				<form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" class="ace-rep-find" style="margin:0 0 12px">
+					<input type="hidden" name="page" value="<?php echo esc_attr( self::SLUG ); ?>" />
+					<label><span class="screen-reader-text"><?php esc_html_e( 'Search your leads', 'adaptive-customer-engagement' ); ?></span><input type="search" name="find" value="<?php echo esc_attr( $find ); ?>" placeholder="<?php esc_attr_e( 'Company, name, postcode or product', 'adaptive-customer-engagement' ); ?>" /></label>
+					<label><span class="screen-reader-text"><?php esc_html_e( 'Show', 'adaptive-customer-engagement' ); ?></span><select name="show">
+						<?php foreach ( array( '' => __( 'All open', 'adaptive-customer-engagement' ), 'new' => __( 'Waiting for a reply', 'adaptive-customer-engagement' ), 'contacted' => __( 'Contacted', 'adaptive-customer-engagement' ), 'hot' => __( 'Hot', 'adaptive-customer-engagement' ), 'warm' => __( 'Warm', 'adaptive-customer-engagement' ) ) as $value => $name ) : ?>
+							<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $show, $value ); ?>><?php echo esc_html( $name ); ?></option>
+						<?php endforeach; ?>
+					</select></label>
+					<button class="button"><?php esc_html_e( 'Search', 'adaptive-customer-engagement' ); ?></button>
+					<?php if ( '' !== $find || '' !== $show ) : ?><a href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::SLUG ) ); ?>"><?php esc_html_e( 'Clear', 'adaptive-customer-engagement' ); ?></a><?php endif; ?>
+				</form>
+			<?php endif; ?>
 			<?php if ( ! $mine ) : ?>
-				<p><?php esc_html_e( 'Nothing waiting for you.', 'adaptive-customer-engagement' ); ?></p>
+				<p><?php $open ? esc_html_e( 'None of your open leads match.', 'adaptive-customer-engagement' ) : esc_html_e( 'Nothing waiting for you.', 'adaptive-customer-engagement' ); ?></p>
 			<?php else : ?>
 				<table class="widefat striped">
 					<thead><tr><th><?php esc_html_e( 'Received', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Who', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'About', 'adaptive-customer-engagement' ); ?></th><th><?php esc_html_e( 'Details', 'adaptive-customer-engagement' ); ?></th><th></th></tr></thead>

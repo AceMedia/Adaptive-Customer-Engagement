@@ -26,7 +26,7 @@ $check = static function ( $label, $pass ) use ( &$ok ) {
 	$ok = $ok && $pass;
 };
 $t = array();
-foreach ( array( 'accounts', 'account_pairs', 'companies', 'sales_leads', 'sales_people', 'sessions', 'events', 'form_submissions', 'chat_conversations' ) as $name ) {
+foreach ( array( 'accounts', 'account_pairs', 'companies', 'sales_leads', 'sales_people', 'sessions', 'events', 'form_submissions', 'chat_conversations', 'basket_recovery' ) as $name ) {
 	$t[ $name ] = Schema::table_name( $name );
 }
 if ( array( 'InnoDB' ) !== $wpdb->get_col( "SELECT DISTINCT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('" . implode( "','", $t ) . "')" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
@@ -141,10 +141,14 @@ try {
 	$opened = $make()->open( $loose );
 	$check( 'a lead with no company can start an account', $opened > 0 && 'zznew.test' === $make()->detail( $opened )['domain'] && $opened === $make()->open( $loose ) );
 
+	foreach ( array( 'pending' => 'Zz left behind', 'ordered' => 'Zz bought' ) as $status => $item ) {
+		$add( 'basket_recovery', array( 'token' => md5( wp_generate_uuid4() ), 'session_key' => wp_generate_uuid4(), 'email' => 'jo@zzwidgets.test', 'email_hash' => str_repeat( 'z', 64 ), 'cart' => wp_json_encode( array( array( 'name' => $item, 'quantity' => 4 ) ) ), 'status' => $status, 'created_at' => $now, 'updated_at' => $now ) );
+	}
 	$detail = $make()->detail( $a );
 	$text   = wp_json_encode( $detail['history'] );
 	$check( 'history has the visit and the lead, newest first', false !== strpos( $text, 'Zz red widget' ) && in_array( 'lead', wp_list_pluck( $detail['history'], 'kind' ), true ) && $detail['history'][0]['at'] >= end( $detail['history'] )['at'] );
 	$check( 'a weak match is not shown as the company visiting', false === strpos( $text, 'Zz weak page' ) );
+	$check( 'an unfinished basket shows, an ordered one does not', false !== strpos( $text, 'Zz left behind' ) && false === strpos( $text, 'Zz bought' ) );
 	$check( 'people are gathered', in_array( 'jo@zzwidgets.test', wp_list_pluck( $detail['contacts'], 'email' ), true ) );
 	$row  = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t['sales_leads']} WHERE id = %d", $la ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	$text = wp_json_encode( ( new Timeline() )->for_lead( $row ) );

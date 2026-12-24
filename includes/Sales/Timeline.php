@@ -1,6 +1,6 @@
 <?php
 /**
- * What happened, in order: visits, forms, chats, calls, leads and orders.
+ * What happened, in order: visits, forms, chats, calls, leads, baskets and orders.
  *
  * It only reads what the site still holds, so it goes no further back than the retention period.
  *
@@ -38,6 +38,7 @@ final class Timeline {
 				$this->chats( "session_id IN ({$in})" ),
 				$this->calls( "matched_session_id IN ({$in})" ),
 				$this->leads( 'id = ' . (int) $lead['id'] ),
+				$this->baskets( '' !== $email ? array( $email ) : array() ),
 				$this->orders( '' !== $email ? array( $email ) : array() )
 			)
 		);
@@ -53,6 +54,7 @@ final class Timeline {
 				$this->chats( "company_id IN ({$in})" ),
 				$this->calls( "matched_company_id IN ({$in})" ),
 				$this->leads( "company_id IN ({$in})" ),
+				$this->baskets( $emails ),
 				$this->orders( $emails )
 			)
 		);
@@ -134,6 +136,25 @@ final class Timeline {
 			}
 			if ( $row['outcome'] ) {
 				$out[] = self::entry( $row['outcome'], $row['contacted_at'] ?: $row['updated_at'], 'won' === $row['outcome'] ? __( 'Won', 'adaptive-customer-engagement' ) : __( 'Lost', 'adaptive-customer-engagement' ) );
+			}
+		}
+		return $out;
+	}
+
+	/** Baskets saved with one of these addresses and not ordered. An ordered one shows as the order. */
+	private function baskets( array $emails ): array {
+		global $wpdb;
+		$emails = array_slice( array_values( array_unique( $emails ) ), 0, 20 );
+		if ( ! $emails ) {
+			return array();
+		}
+		$out = array();
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders
+		foreach ( $this->rows( $wpdb->prepare( 'SELECT cart, updated_at FROM ' . Schema::table_name( 'basket_recovery' ) . ' WHERE email IN (' . implode( ',', array_fill( 0, count( $emails ), '%s' ) ) . ") AND status NOT IN ('ordered', 'optout') ORDER BY id DESC LIMIT 20", $emails ) ) as $row ) {
+			$lines = array_filter( (array) json_decode( (string) $row['cart'], true ), 'is_array' );
+			$names = array_map( static function ( array $line ): string { return ( $line['name'] ?? '' ) . ' × ' . (int) ( $line['quantity'] ?? 0 ); }, array_values( $lines ) );
+			if ( $names ) {
+				$out[] = self::entry( 'basket', $row['updated_at'], __( 'Left items in the basket', 'adaptive-customer-engagement' ), array_slice( $names, 0, 6 ) );
 			}
 		}
 		return $out;

@@ -76,8 +76,10 @@ final class TerritoryResolver {
 			return false;
 		}
 		if ( 'away' === $status ) {
+			// Time off can be booked ahead, and ends by itself after the last day.
+			$from  = (string) ( $person['settings']['away_from'] ?? '' );
 			$until = (string) ( $person['away_until'] ?? '' );
-			return '' !== $until && $until < $today;
+			return ( '' !== $until && $until < $today ) || ( '' !== $from && $from > $today );
 		}
 		return true;
 	}
