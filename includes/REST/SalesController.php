@@ -202,7 +202,22 @@ final class SalesController {
 		global $wpdb;
 		$table = Schema::table_name( 'sales_leads' );
 		$rows  = $this->lead_rows( $request );
+		// What each visit-based lead's company match rests on: how sure it is and whose data it used.
+		$ids   = array_values( array_unique( array_filter( array_map( 'absint', wp_list_pluck( $rows, 'company_id' ) ) ) ) );
+		$match = array();
+		if ( $ids ) {
+			$companies = Schema::table_name( 'companies' );
+			foreach ( $wpdb->get_results( "SELECT id, confidence, source_provider, source_payload FROM {$companies} WHERE id IN (" . implode( ',', $ids ) . ')', ARRAY_A ) ?: array() as $company ) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- integers only.
+				$payload                        = json_decode( (string) $company['source_payload'], true );
+				$match[ (int) $company['id'] ] = array(
+					'certainty' => array( '', 'weak', 'likely', 'confirmed' )[ \ACE\AdaptiveCustomerEngagement\Sales\LeadClassifier::certainty_level( (string) $company['confidence'] ) ],
+					'provider'  => (string) $company['source_provider'],
+					'credits'   => array_values( (array) ( $payload['extra']['attributions'] ?? array() ) ),
+				);
+			}
+		}
 		foreach ( $rows as &$row ) {
+			$row['match']     = 'visit' === $row['source'] ? ( $match[ (int) $row['company_id'] ] ?? null ) : null;
 			$row['reasons']   = json_decode( (string) $row['reasons'], true ) ?: array();
 			$row['notes']     = LeadRouter::notes( $row );
 			$row['order_url'] = $row['order_id'] ? admin_url( 'post.php?action=edit&post=' . (int) $row['order_id'] ) : '';

@@ -32,6 +32,9 @@ final class LeadRouter {
 	}
 
 	/** Site-wide lead settings. */
+	/** Marks a lead whose company match is too weak to alert anyone until it has been checked. */
+	public const REVIEW = 'needs_review';
+
 	public static function defaults(): array {
 		$saved = get_option( self::DEFAULTS_OPTION );
 		return LeadClassifier::thresholds( is_array( $saved ) ? $saved : array() );
@@ -53,6 +56,8 @@ final class LeadRouter {
 				'escalate_hours'    => round( max( 0, (float) ( $data['escalate_hours'] ?? LeadClassifier::DEFAULTS['escalate_hours'] ) ), 1 ),
 				'remind_weekends'   => empty( $data['remind_weekends'] ) ? 0 : 1,
 				'weekly_report'     => empty( $data['weekly_report'] ) ? 0 : 1,
+				'visit_min_certainty' => in_array( (string) ( $data['visit_min_certainty'] ?? '' ), array( 'confirmed', 'likely', 'weak' ), true ) ? (string) $data['visit_min_certainty'] : 'likely',
+				'visit_review'        => isset( $data['visit_review'] ) && empty( $data['visit_review'] ) ? 0 : 1,
 			),
 			false
 		);
@@ -314,7 +319,7 @@ final class LeadRouter {
 		$table  = Schema::table_name( 'sales_leads' );
 		$result = array( 'warm' => $this->raise_warm_visits(), 'sent' => 0 );
 		$people = $this->sales->people();
-		$rows   = $wpdb->get_results( "SELECT * FROM {$table} WHERE status = 'new' AND digest_sent_at IS NULL ORDER BY kind ASC, created_at ASC LIMIT 500", ARRAY_A ) ?: array();
+		$rows   = $wpdb->get_results( "SELECT * FROM {$table} WHERE status = 'new' AND digest_sent_at IS NULL AND reasons NOT LIKE '%needs_review%' ORDER BY kind ASC, created_at ASC LIMIT 500", ARRAY_A ) ?: array();
 		$byto   = array();
 		foreach ( $rows as $row ) {
 			$person   = $people[ (int) $row['person_id'] ] ?? array();
@@ -355,7 +360,7 @@ final class LeadRouter {
 		$since     = gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS );
 		$rows      = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT c.id, c.name, c.type, c.confidence, MAX(s.id) AS session_id, COUNT(e.id) AS product_views,
+				"SELECT c.id, c.name, c.type, c.confidence, c.source_payload, MAX(s.id) AS session_id, COUNT(e.id) AS product_views,
 					GROUP_CONCAT(DISTINCT e.page_title ORDER BY e.id DESC SEPARATOR ' | ') AS pages,
 					(SELECT a.postcode FROM {$addresses} a WHERE a.company_id = c.id ORDER BY a.id DESC LIMIT 1) AS postcode
 				FROM {$events} e
@@ -370,9 +375,13 @@ final class LeadRouter {
 		$raised    = 0;
 		$defaults  = self::defaults();
 		foreach ( $rows as $row ) {
-			if ( ! LeadClassifier::is_warm_visit( array( 'product_views' => $row['product_views'], 'company_type' => $row['type'], 'confidence' => $row['confidence'] ), $defaults ) ) {
+			$verdict = LeadClassifier::visit_verdict( array( 'product_views' => $row['product_views'], 'company_type' => $row['type'], 'confidence' => $row['confidence'] ), $defaults );
+			if ( '' === $verdict ) {
 				continue;
 			}
+			// With no address on file, the area a lookup gave is enough to find the right salesperson.
+			$payload = json_decode( (string) $row['source_payload'], true );
+			$area    = is_array( $payload ) ? (string) ( $payload['extra']['postcode_area'] ?? '' ) : '';
 			$raised += $this->raise(
 				array(
 					'kind'            => 'warm',
@@ -380,12 +389,12 @@ final class LeadRouter {
 					'source_ref'      => $row['id'] . ':' . gmdate( 'o-W' ),
 					'company_id'      => (int) $row['id'],
 					'session_id'      => (int) $row['session_id'],
-					'postcode'        => (string) $row['postcode'],
+					'postcode'        => (string) $row['postcode'] ?: $area,
 					'product_group'   => LeadClassifier::group_for_text( (string) $row['pages'], self::group_keywords() ),
 					'brand'           => self::brand_for( (string) $row['pages'] ),
 					'contact_company' => (string) $row['name'],
 					'summary'         => sprintf( 'Viewed %d product pages: %s', $row['product_views'], wp_html_excerpt( (string) $row['pages'], 300, '…' ) ),
-					'reasons'         => array( 'repeat_views' ),
+					'reasons'         => 'review' === $verdict ? array( 'repeat_views', self::REVIEW ) : array( 'repeat_views' ),
 				)
 			) ? 1 : 0;
 		}
@@ -419,6 +428,7 @@ final class LeadRouter {
 			'public_body'  => 'council, government or education',
 			'new_business' => 'not an existing customer',
 			'repeat_views' => 'repeat product views',
+			'needs_review' => 'weak company match, check before contacting',
 		);
 		$reasons = array_map(
 			static function ( $reason ) use ( $labels ) {

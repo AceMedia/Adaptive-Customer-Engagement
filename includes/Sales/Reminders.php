@@ -70,7 +70,7 @@ final class Reminders {
 		$due = array();
 		foreach ( array( 'hot' => 'remind_hot_hours', 'warm' => 'remind_warm_hours' ) as $kind => $key ) {
 			if ( (float) $settings[ $key ] > 0 ) {
-				$due = array_merge( $due, $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE status = 'new' AND kind = %s AND reminded_at IS NULL AND created_at <= %s ORDER BY created_at ASC LIMIT 200", $kind, $ago( $settings[ $key ] ) ), ARRAY_A ) ?: array() ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$due = array_merge( $due, $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE status = 'new' AND reasons NOT LIKE '%%needs_review%%' AND kind = %s AND reminded_at IS NULL AND created_at <= %s ORDER BY created_at ASC LIMIT 200", $kind, $ago( $settings[ $key ] ) ), ARRAY_A ) ?: array() ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			}
 		}
 		$batches = array();
@@ -93,7 +93,7 @@ final class Reminders {
 
 		// Second step: still untouched some hours after the reminder, so tell the manager.
 		if ( (float) $settings['escalate_hours'] > 0 ) {
-			$late = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE status = 'new' AND person_id IS NOT NULL AND reminded_at IS NOT NULL AND escalated_at IS NULL AND reminded_at <= %s ORDER BY created_at ASC LIMIT 200", $ago( $settings['escalate_hours'] ) ), ARRAY_A ) ?: array(); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$late = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE status = 'new' AND reasons NOT LIKE '%%needs_review%%' AND person_id IS NOT NULL AND reminded_at IS NOT NULL AND escalated_at IS NULL AND reminded_at <= %s ORDER BY created_at ASC LIMIT 200", $ago( $settings['escalate_hours'] ) ), ARRAY_A ) ?: array(); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			if ( $late ) {
 				$lines = array_map(
 					static function ( $row ) use ( $people ) {

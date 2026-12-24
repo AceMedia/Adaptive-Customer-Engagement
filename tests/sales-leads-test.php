@@ -118,4 +118,24 @@ $check( 'previous period empty', 0 === $rep['previous']['leads'] );
 $check( 'one person only', 3 === ( new Report( $sales ) )->build( 7, (int) $p['id'], $now )['total']['leads'] );
 $wpdb->query( "DELETE FROM $t WHERE source_ref LIKE 'zz-rep-%'" );
 
+// Evidence rules for leads that rest on a lookup.
+$C    = '\\ACE\\AdaptiveCustomerEngagement\\Sales\\LeadClassifier';
+$bar  = array( 'warm_min_views' => 2, 'visit_min_certainty' => 'likely', 'visit_review' => 1 );
+$seen = fn( $c, $views = 3, $type = 'business' ) => array( 'product_views' => $views, 'company_type' => $type, 'confidence' => $c );
+$check( 'provider wording counts: high and medium are warm', 'warm' === $C::visit_verdict( $seen( 'high' ), $bar ) && 'warm' === $C::visit_verdict( $seen( 'medium' ), $bar ) && 'warm' === $C::visit_verdict( $seen( 'likely' ), $bar ) );
+$check( 'weak match waits for review', 'review' === $C::visit_verdict( $seen( 'low' ), $bar ) );
+$check( 'review can be switched off', '' === $C::visit_verdict( $seen( 'low' ), array( 'visit_review' => 0 ) + $bar ) );
+$check( 'stricter bar holds likely for review', 'review' === $C::visit_verdict( $seen( 'medium' ), array( 'visit_min_certainty' => 'confirmed' ) + $bar ) );
+$check( 'unknown, too few views and broadband never raise', '' === $C::visit_verdict( $seen( 'unknown' ), $bar ) && '' === $C::visit_verdict( $seen( 'high', 1 ), $bar ) && '' === $C::visit_verdict( $seen( 'high', 5, 'isp' ), $bar ) );
+$kept = \ACE\AdaptiveCustomerEngagement\Enrichment\EnrichmentResult::kept_extra( array( 'postcode_area' => 's9', 'premises' => array( 'line_1' => 'Unit 4' ), 'attributions' => array( 'Location data by Example', 7 ), 'answer_id' => 'x' ) );
+$check( 'kept extras: area and credits, never an address', array( 'extra' => array( 'postcode_area' => 'S9', 'attributions' => array( 'Location data by Example' ) ) ) === $kept );
+$hooks = new \ACE\AdaptiveCustomerEngagement\Sales\Webhooks();
+add_filter( 'pre_option_ace_sales_webhook', $wh = fn() => array( 'url' => 'https://example.com/hook', 'secret' => 's' ) );
+$hooks->on_raised( array( 'id' => 999901, 'reasons' => '["repeat_views","needs_review"]' ) );
+$hooks->on_raised( array( 'id' => 999902, 'reasons' => '["repeat_views"]' ) );
+$check( 'a review lead is not sent to the webhook, a normal one is', ! wp_next_scheduled( 'ace_sales_webhook_send', array( 'lead.created', 999901, 1 ) ) && (bool) wp_next_scheduled( 'ace_sales_webhook_send', array( 'lead.created', 999902, 1 ) ) );
+wp_clear_scheduled_hook( 'ace_sales_webhook_send', array( 'lead.created', 999902, 1 ) );
+remove_filter( 'pre_option_ace_sales_webhook', $wh );
+foreach ( array( 'S9 2JA', 'S9' ) as $pc ) { $r = $sales->resolve( $pc, '', 'GB', '' ); echo '     area routing ', $pc, ' -> ', $r['territory']['name'] ?? 'no territory', ' (', $r['reason'], ")\n"; }
+
 echo $ok ? "sales leads tests passed\n" : "SALES LEADS TESTS FAILED\n";

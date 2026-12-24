@@ -52,6 +52,10 @@ final class Webhooks {
 
 	/** @param array<string,mixed> $row Lead row. */
 	public function on_raised( $row ): void {
+		// A weak match is not sent on until someone has checked it; their update then goes out as usual.
+		if ( false !== strpos( (string) ( $row['reasons'] ?? '' ), LeadRouter::REVIEW ) ) {
+			return;
+		}
 		$this->queue( 'lead.created', (int) ( $row['id'] ?? 0 ) );
 	}
 

@@ -76,6 +76,24 @@ final class EnrichmentResult {
 		return false === $timestamp ? 0 : max( 0, $timestamp - time() );
 	}
 
+	/**
+	 * The parts of a provider's extras kept with a company: the area, when the answer runs out and
+	 * the credit lines the provider asks to be shown. Never an address.
+	 *
+	 * @param array<string, mixed> $extra Extras from a result.
+	 * @return array<string, mixed>
+	 */
+	public static function kept_extra( array $extra ): array {
+		$kept = array_filter(
+			array(
+				'postcode_area' => strtoupper( substr( preg_replace( '/[^A-Za-z0-9 ]/', '', (string) ( $extra['postcode_area'] ?? '' ) ), 0, 8 ) ),
+				'expires_at'    => substr( sanitize_text_field( (string) ( $extra['expires_at'] ?? '' ) ), 0, 30 ),
+				'attributions'  => array_slice( array_values( array_filter( array_map( 'sanitize_text_field', array_filter( (array) ( $extra['attributions'] ?? array() ), 'is_string' ) ) ) ), 0, 5 ),
+			)
+		);
+		return $kept ? array( 'extra' => $kept ) : array();
+	}
+
 	/** Keep only diagnostics needed to classify a cached result. */
 	public static function safe_raw( array $raw ): array {
 		if ( isset( $raw['error'] ) || ( isset( $raw['code'] ) && isset( $raw['message'] ) ) ) {

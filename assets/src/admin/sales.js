@@ -375,6 +375,7 @@ const REASONS = {
 	public_body: __( 'Council, government or education', TD ),
 	new_business: __( 'Not an existing customer', TD ),
 	repeat_views: __( 'Repeat product views', TD ),
+	needs_review: __( 'Weak company match: check before contacting', TD ),
 	api: __( 'Sent in from another system', TD ),
 };
 
@@ -556,6 +557,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 					<button type="button" className="ace-sales__leadhead" aria-expanded={ open === lead.id } onClick={ () => { setOpen( open === lead.id ? 0 : lead.id ); setNote( '' ); } }>
 						<strong>
 							<span className="ace-sales__badge">{ lead.kind === 'hot' ? __( 'Hot', TD ) : __( 'Warm', TD ) }</span>
+							{ lead.status === 'new' && lead.reasons.includes( 'needs_review' ) && <span className="ace-sales__badge is-review">{ __( 'Check the match', TD ) }</span> }
 							{ lead.status === 'new' && lead.reminded_at && <span className="ace-sales__badge is-overdue">{ lead.escalated_at ? __( 'Overdue, manager told', TD ) : __( 'Overdue', TD ) }</span> }
 							{ lead.contact_company || lead.contact_name || lead.postcode || __( 'Unknown', TD ) }
 						</strong>
@@ -566,6 +568,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 							<span>{ [ lead.contact_name, lead.contact_email, lead.contact_phone ].filter( Boolean ).join( ' · ' ) }</span>
 							<span>{ [ lead.item_count > 0 && sprintf( /* translators: %d: items */ __( '%d items', TD ), lead.item_count ), Number( lead.order_total ) > 0 && Number( lead.order_total ).toLocaleString( undefined, { style: 'currency', currency: 'GBP' } ) ].filter( Boolean ).join( ' · ' ) }</span>
 							{ lead.summary && <span>{ lead.summary }</span> }
+							{ lead.match && <span>{ [ { confirmed: __( 'Company match: confirmed', TD ), likely: __( 'Company match: likely', TD ), weak: __( 'Company match: weak', TD ) }[ lead.match.certainty ] || __( 'Company match: unknown', TD ), ...lead.match.credits ].join( ' · ' ) }</span> }
 							<span>{ lead.reasons.map( ( reason ) => REASONS[ reason ] || reason ).join( ', ' ) }{ Number( lead.website_introduction ) ? ` · ${ __( 'Website introduction', TD ) }` : '' }{ Number( lead.existing_client ) ? ` · ${ __( 'Existing customer', TD ) }` : '' }</span>
 							<SelectControl
 								__nextHasNoMarginBottom
@@ -608,6 +611,8 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 					<TextControl __nextHasNoMarginBottom type="number" min="0" label={ __( 'Hot when the basket has at least this many items', TD ) } value={ form.hot_min_items } onChange={ ( value ) => setForm( { ...form, hot_min_items: Number( value ) } ) } />
 					<TextControl __nextHasNoMarginBottom type="number" min="0" label={ __( 'Hot when the basket is worth at least', TD ) } value={ form.hot_min_total } onChange={ ( value ) => setForm( { ...form, hot_min_total: Number( value ) } ) } />
 					<TextControl __nextHasNoMarginBottom type="number" min="1" label={ __( 'Warm after this many product pages in a day', TD ) } value={ form.warm_min_views } onChange={ ( value ) => setForm( { ...form, warm_min_views: Number( value ) } ) } />
+					<SelectControl __nextHasNoMarginBottom label={ __( 'A visit becomes a lead when the company match is at least', TD ) } value={ form.visit_min_certainty || 'likely' } options={ [ { value: 'confirmed', label: __( 'Confirmed', TD ) }, { value: 'likely', label: __( 'Likely', TD ) }, { value: 'weak', label: __( 'Weak', TD ) } ] } onChange={ ( value ) => setForm( { ...form, visit_min_certainty: value } ) } />
+					<ToggleControl __nextHasNoMarginBottom label={ __( 'Keep weaker matches in the inbox to check, without alerting anyone', TD ) } checked={ !! Number( form.visit_review ?? 1 ) } onChange={ ( on ) => setForm( { ...form, visit_review: on ? 1 : 0 } ) } />
 					<TextControl __nextHasNoMarginBottom type="number" min="0" max="23" label={ __( 'Send the digest at this hour (0 to 23)', TD ) } value={ form.digest_hour } onChange={ ( value ) => setForm( { ...form, digest_hour: Number( value ) } ) } />
 					<TextControl __nextHasNoMarginBottom type="email" label={ __( 'Send leads nobody covers to', TD ) } value={ form.unassigned_email } onChange={ ( value ) => setForm( { ...form, unassigned_email: value } ) } />
 					<h3>{ __( 'Reminders', TD ) }</h3>

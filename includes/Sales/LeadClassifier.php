@@ -25,6 +25,8 @@ final class LeadClassifier {
 		'escalate_hours'    => 24,
 		'remind_weekends'   => 0,
 		'weekly_report'     => 0,
+		'visit_min_certainty' => 'likely',
+		'visit_review'        => 1,
 	);
 
 	private const PUBLIC_BODY_TYPES = array( 'government', 'education' );
@@ -88,13 +90,41 @@ final class LeadClassifier {
 	 * @return bool
 	 */
 	public static function is_warm_visit( array $visit, array $thresholds ): bool {
+		return 'warm' === self::visit_verdict( $visit, $thresholds );
+	}
+
+	/**
+	 * How sure a company link is, as a number. Lookup providers and declarations use different words.
+	 *
+	 * @param string $certainty confirmed, high, likely, medium, weak, low or anything else.
+	 * @return int 3 sure, 2 likely, 1 weak, 0 unknown.
+	 */
+	public static function certainty_level( string $certainty ): int {
+		$levels = array( 'confirmed' => 3, 'high' => 3, 'likely' => 2, 'medium' => 2, 'weak' => 1, 'low' => 1 );
+		return $levels[ strtolower( $certainty ) ] ?? 0;
+	}
+
+	/**
+	 * What to do with an identified organisation's browsing: 'warm' raises a lead, 'review' raises one
+	 * that alerts nobody until someone has checked it, '' leaves it alone.
+	 *
+	 * @param array<string, mixed> $visit      product_views, company_type, confidence.
+	 * @param array<string, mixed> $thresholds From thresholds().
+	 * @return string
+	 */
+	public static function visit_verdict( array $visit, array $thresholds ): string {
 		if ( in_array( strtolower( (string) ( $visit['company_type'] ?? '' ) ), self::NETWORK_TYPES, true ) ) {
-			return false;
+			return '';
 		}
-		if ( ! in_array( (string) ( $visit['confidence'] ?? '' ), array( 'likely', 'confirmed' ), true ) ) {
-			return false;
+		if ( (int) ( $visit['product_views'] ?? 0 ) < max( 1, (int) ( $thresholds['warm_min_views'] ?? 1 ) ) ) {
+			return '';
 		}
-		return (int) ( $visit['product_views'] ?? 0 ) >= max( 1, (int) $thresholds['warm_min_views'] );
+		$level = self::certainty_level( (string) ( $visit['confidence'] ?? '' ) );
+		$bar   = max( 1, self::certainty_level( (string) ( $thresholds['visit_min_certainty'] ?? 'likely' ) ) );
+		if ( $level >= $bar ) {
+			return 'warm';
+		}
+		return $level >= 1 && ! empty( $thresholds['visit_review'] ) ? 'review' : '';
 	}
 
 	/**
