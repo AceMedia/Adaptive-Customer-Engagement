@@ -78,7 +78,7 @@ Before setting the key, enable Places API (New) in Google Cloud and restrict the
 
 ### IP enrichment already in place
 
-- Live enrichment provider support for **ipregistry**, **ipinfo**, and a free **keyless** provider (Team Cymru IP-to-ASN DNS, registry RDAP, and reverse DNS — no account or API key)
+- A built-in lookup of the kind of network a visit came through, which names no organisation, and a hook for add-on lookup providers
 - Every provider's results are augmented with free DNS signals: hosting/datacentre flagging by ASN and reverse-DNS suffix, plus a reverse-DNS confidence booster
 - Form-submission capture from Adaptive Content Enhancer: when this plugin is active, it declares itself as the ACE Forms storage provider and keeps submitted fields, notification/confirmation outcomes and private upload references with the tracked session. ACE saves the capture here before sending notifications and updates the delivery result afterwards. Declared identity (name, email, business) is promoted to a confirmed company match. Captures participate in native WordPress personal-data export and erasure, and retention removes their private files. The legacy `ace_form_submitted` listener remains available for older integrations without duplicating ACE Forms submissions.
 - Historical CFDB7 entries and ACE Forms local fallback entries can be copied into this plugin's form reporting with `wp ace-engagement import-ace-entries --url=<site>` (dry run) and `--apply` (write). The transfer preserves their received dates and ACE archive IDs, is safe to repeat, and leaves the ACE archive in place. Historical CFDB7 email delivery is shown as unknown because that source does not supply a reliable result.

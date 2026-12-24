@@ -31,7 +31,6 @@ use ACE\AdaptiveCustomerEngagement\Database\Repositories\IpCompanyMemoryReposito
 use ACE\AdaptiveCustomerEngagement\Database\Repositories\NumberRepository;
 use ACE\AdaptiveCustomerEngagement\Database\Repositories\SessionRepository;
 use ACE\AdaptiveCustomerEngagement\Migration\AceEntriesImporter;
-use ACE\AdaptiveCustomerEngagement\Enrichment\AsnIntel;
 use ACE\AdaptiveCustomerEngagement\Enrichment\DnsIntel;
 use ACE\AdaptiveCustomerEngagement\Enrichment\EnrichmentService;
 use ACE\AdaptiveCustomerEngagement\Enrichment\ProviderRegistry;
@@ -295,8 +294,8 @@ final class Plugin {
 
 	/**
 	 * Second classification backwash: re-type enrichment-sourced companies
-	 * with PeeringDB ASN intelligence and align their sessions. Runs once,
-	 * and only under WP-CLI — the PeeringDB warm-up is deliberately slow
+	 * with network registry intelligence and align their sessions. Runs once,
+	 * and only under WP-CLI — the registry warm-up is deliberately slow
 	 * and must never happen inside a web request.
 	 *
 	 * @return void
@@ -311,7 +310,7 @@ final class Plugin {
 		$companies = Schema::table_name( 'companies' );
 		$sessions  = Schema::table_name( 'sessions' );
 
-		// Warm the PeeringDB transient cache politely: fresh fetches only.
+		// Warm the registry lookup cache politely: fresh fetches only.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from Schema.
 		$asns = $wpdb->get_col( "SELECT DISTINCT asn FROM {$sessions} WHERE asn IS NOT NULL AND asn <> ''" );
 
@@ -328,7 +327,7 @@ final class Plugin {
 				continue;
 			}
 
-			AsnIntel::network_type( $asn );
+			EnrichmentService::network_type( $asn );
 			usleep( 1200000 );
 		}
 
@@ -347,7 +346,7 @@ final class Plugin {
 			$id       = (int) $row['id'];
 			$raw_asn  = $wpdb->get_var( $wpdb->prepare( "SELECT asn FROM {$sessions} WHERE company_id = %d AND asn IS NOT NULL AND asn <> '' GROUP BY asn ORDER BY COUNT(*) DESC LIMIT 1", $id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$asn      = DnsIntel::parse_asn( $raw_asn );
-			$asn_type = AsnIntel::network_type( $asn );
+			$asn_type = EnrichmentService::network_type( $asn );
 			$hosting  = DnsIntel::is_hosting_asn( $asn ) || 'hosting' === $asn_type;
 
 			$kind = ( 'isp' === strtolower( (string) $row['type'] ) )

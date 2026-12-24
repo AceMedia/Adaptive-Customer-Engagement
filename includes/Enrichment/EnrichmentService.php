@@ -364,6 +364,18 @@ final class EnrichmentService {
 	}
 
 	/**
+	 * What kind of network an AS number belongs to, when something on the site knows.
+	 *
+	 * @param int|null $asn AS number.
+	 * @return string|null
+	 */
+	public static function network_type( ?int $asn ): ?string {
+		/** Give the network's type for an AS number: isp, hosting, enterprise, education, government, or null when unknown. */
+		$type = null === $asn ? null : apply_filters( 'ace_enrichment_network_type', null, $asn );
+		return is_string( $type ) && '' !== $type ? sanitize_key( $type ) : null;
+	}
+
+	/**
 	 * Augment a provider result with free DNS-derived signals: reverse DNS
 	 * as a confidence booster and hosting-ASN/PTR flagging.
 	 *
@@ -414,9 +426,9 @@ final class EnrichmentService {
 			}
 		}
 
-		// PeeringDB knows what the network says it is (consumer ISP, transit,
+		// The network registry knows what the network says it is (consumer ISP, transit,
 		// hosting, enterprise); that authoritative typing beats name keywords.
-		$asn_type = AsnIntel::network_type( DnsIntel::parse_asn( $result->asn ) );
+		$asn_type = self::network_type( DnsIntel::parse_asn( $result->asn ) );
 
 		if ( null !== $asn_type ) {
 			$result->raw['asn_type'] = $asn_type;
@@ -441,7 +453,7 @@ final class EnrichmentService {
 			if ( 'isp' === $asn_type ) {
 				$kind = 'isp';
 			} elseif ( null !== $asn_type && 'hosting' !== $asn_type ) {
-				// PeeringDB says end-user organisation — clear a keyword
+				// The registry says end-user organisation — clear a keyword
 				// false positive such as a business with "mobile" in its name.
 				$kind = null;
 			}

@@ -295,7 +295,7 @@ function hasConnectConfig(settings = {}) {
 }
 
 function hasEnrichmentConfig(settings = {}) {
-	if (settings?.provider === 'keyless') {
+	if (settings?.provider === 'network' || ((config.extraProviders || {})[settings?.provider] && !(config.extraProviders || {})[settings?.provider].needsKey)) {
 		return true;
 	}
 	return !!(settings?.provider && settings.provider !== 'none' && settings?.api_key);
@@ -5708,31 +5708,17 @@ function SettingsView({ section = 'settings', active }) {
 					{ label: __('Mode', 'adaptive-customer-engagement'), value: __('Optional live lookup', 'adaptive-customer-engagement') },
 				]),
 			}),
-			createElement(SetupGuideCard, {
-				title: __('IP enrichment setup', 'adaptive-customer-engagement'),
-				description: __('Provider resources and account links for live enrichment setup.', 'adaptive-customer-engagement'),
-				links: [
-					{ label: __('Get an ipregistry API key', 'adaptive-customer-engagement'), href: 'https://ipregistry.co/' },
-					{ label: __('Get an ipinfo API key', 'adaptive-customer-engagement'), href: 'https://ipinfo.io/' },
-					{ label: __('Read the ipregistry dashboard docs', 'adaptive-customer-engagement'), href: 'https://ipregistry.co/dashboard' },
-					{ label: __('Read the ipinfo account docs', 'adaptive-customer-engagement'), href: 'https://ipinfo.io/account/home' },
-					{ label: __('Register a free PeeringDB account', 'adaptive-customer-engagement'), href: 'https://www.peeringdb.com/register' },
-					{ label: __('Create a PeeringDB API key', 'adaptive-customer-engagement'), href: 'https://www.peeringdb.com/account/api_keys' },
-					{ label: __('Register for the Companies House API', 'adaptive-customer-engagement'), href: 'https://developer.company-information.service.gov.uk/get-started' },
-					{ label: __('Create a Companies House application key', 'adaptive-customer-engagement'), href: 'https://developer.company-information.service.gov.uk/manage-applications' },
-				],
-			}),
-			createElement(SettingsPanel, {
+			Object.keys(config.extraProviders || {}).length > 0 && createElement(SettingsPanel, {
 				title: __('Reference APIs (free keys)', 'adaptive-customer-engagement'),
-				description: __('Optional free lookups that sharpen company classification for every enrichment provider, including keyless.', 'adaptive-customer-engagement'),
+				description: __('Optional keys used by the lookup add-on you have installed.', 'adaptive-customer-engagement'),
 			},
 			createElement(SettingsFieldGrid, { compact: true },
 				createElement(TextControl, {
-					label: __('PeeringDB API key (optional)', 'adaptive-customer-engagement'),
+					label: __('Network registry API key (optional)', 'adaptive-customer-engagement'),
 					type: 'password',
 					value: settings.enrichment.peeringdb_api_key || '',
 					onChange: (next) => setEnrichment({ peeringdb_api_key: next }),
-					help: __('Classifies the network that owns each visitor IP (consumer ISP, hosting, enterprise, education, government) so telecoms and clouds stop ranking as likely businesses. Works without a key at low volume; a key from a free PeeringDB account raises the rate limit.', 'adaptive-customer-engagement'),
+					help: __('Used to tell consumer broadband, hosting and business networks apart. Works without a key at low volume.', 'adaptive-customer-engagement'),
 				}),
 				createElement(TextControl, {
 					label: __('Companies House API key (free)', 'adaptive-customer-engagement'),
@@ -5752,14 +5738,12 @@ function SettingsView({ section = 'settings', active }) {
 					value: settings.enrichment.provider,
 					options: [
 						{ label: __('none', 'adaptive-customer-engagement'), value: 'none' },
-						{ label: __('keyless (free — DNS + RDAP, no account)', 'adaptive-customer-engagement'), value: 'keyless' },
-						{ label: 'ipregistry', value: 'ipregistry' },
-						{ label: 'ipinfo', value: 'ipinfo' },
-						...Object.entries(config.extraProviders || {}).map(([value, label]) => ({ label, value })),
+						{ label: __('Network type only (built in, names no organisation)', 'adaptive-customer-engagement'), value: 'network' },
+						...Object.entries(config.extraProviders || {}).map(([value, entry]) => ({ label: entry.label, value })),
 					],
 					onChange: (next) => setEnrichment({ provider: next }),
 				}),
-				settings.enrichment.provider !== 'keyless' && !(config.extraProviders || {})[settings.enrichment.provider] && createElement(TextControl, { label: __('API key', 'adaptive-customer-engagement'), type: 'password', value: settings.enrichment.api_key, onChange: (next) => setEnrichment({ api_key: next }) }),
+				(config.extraProviders || {})[settings.enrichment.provider]?.needsKey && createElement(TextControl, { label: __('API key', 'adaptive-customer-engagement'), type: 'password', value: settings.enrichment.api_key, onChange: (next) => setEnrichment({ api_key: next }) }),
 			),
 			!enrichmentProviderChosen
 				? createElement(Notice, { status: 'info', isDismissible: false }, __('Choose an enrichment provider to reveal the live enrichment settings.', 'adaptive-customer-engagement'))
