@@ -247,6 +247,7 @@ final class RepWorkspace {
 				$wpdb->update( $table, array( 'status' => $status, 'outcome' => $outcome, 'contacted_at' => 'new' === $status ? null : $now, 'updated_at' => $now ), array( 'id' => $id ) );
 			}
 			LeadRouter::add_note( $id, wp_unslash( (string) ( $_POST['note'] ?? '' ) ), get_current_user_id() );
+			LeadRouter::updated( $id );
 		}
 		wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG ) );
 		exit;

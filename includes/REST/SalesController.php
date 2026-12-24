@@ -10,6 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\REST;
 use ACE\AdaptiveCustomerEngagement\Database\Schema;
 use ACE\AdaptiveCustomerEngagement\Sales\LeadRouter;
 use ACE\AdaptiveCustomerEngagement\Sales\SalesRepository;
+use ACE\AdaptiveCustomerEngagement\Sales\Webhooks;
 use ACE\AdaptiveCustomerEngagement\Security\Capabilities;
 use WP_Error;
 use WP_REST_Request;
@@ -50,6 +51,15 @@ final class SalesController {
 			array( '/admin/sales/leads', 'GET', 'leads' ),
 			array( '/admin/sales/leads/(?P<id>\d+)', 'PUT', 'update_lead' ),
 			array( '/admin/sales/defaults', 'POST', 'save_defaults' ),
+			array( '/admin/sales/webhook', 'POST', 'save_webhook' ),
+			array( '/admin/sales/webhook/test', 'POST', 'test_webhook' ),
+			array( '/leads', 'GET', 'api_leads' ),
+			array( '/leads', 'POST', 'api_create' ),
+			array( '/leads/(?P<id>\d+)', 'GET', 'api_lead' ),
+			array( '/leads/(?P<id>\d+)', 'PUT', 'api_update' ),
+			array( '/salespeople', 'GET', 'api_salespeople' ),
+			array( '/territories', 'GET', 'api_territories' ),
+			array( '/route', 'GET', 'resolve' ),
 		);
 		foreach ( $routes as $route ) {
 			register_rest_route(
@@ -133,7 +143,12 @@ final class SalesController {
 		);
 	}
 
-	public function leads( WP_REST_Request $request ): WP_REST_Response {
+	/**
+	 * Lead rows matching the request's filters, most urgent first.
+	 *
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function lead_rows( WP_REST_Request $request, int $limit = 200, int $offset = 0 ): array {
 		global $wpdb;
 		$table  = Schema::table_name( 'sales_leads' );
 		$where  = array( '1=1' );
@@ -170,8 +185,19 @@ final class SalesController {
 			$where[] = '( contact_company LIKE %s OR contact_name LIKE %s OR contact_email LIKE %s OR postcode LIKE %s )';
 			array_push( $values, $like, $like, $like, $like );
 		}
-		$values[] = 200;
-		$rows     = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE " . implode( ' AND ', $where ) . " ORDER BY status = 'new' DESC, kind = 'hot' DESC, created_at DESC LIMIT %d", $values ), ARRAY_A ) ?: array();
+		$since = strtotime( (string) $request['since'] );
+		if ( $since ) {
+			$where[]  = 'updated_at >= %s';
+			$values[] = gmdate( 'Y-m-d H:i:s', $since );
+		}
+		array_push( $values, $limit, $offset );
+		return $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE " . implode( ' AND ', $where ) . " ORDER BY status = 'new' DESC, kind = 'hot' DESC, created_at DESC, id DESC LIMIT %d OFFSET %d", $values ), ARRAY_A ) ?: array();
+	}
+
+	public function leads( WP_REST_Request $request ): WP_REST_Response {
+		global $wpdb;
+		$table = Schema::table_name( 'sales_leads' );
+		$rows  = $this->lead_rows( $request );
 		foreach ( $rows as &$row ) {
 			$row['reasons']   = json_decode( (string) $row['reasons'], true ) ?: array();
 			$row['notes']     = LeadRouter::notes( $row );
@@ -210,7 +236,116 @@ final class SalesController {
 		if ( '' !== trim( (string) ( $data['note'] ?? '' ) ) ) {
 			LeadRouter::add_note( absint( $request['id'] ), (string) $data['note'], get_current_user_id() );
 		}
+		LeadRouter::updated( absint( $request['id'] ) );
 		return $this->leads( new WP_REST_Request( 'GET' ) );
+	}
+
+	/* The open API: the same data in a stable shape for other systems. See docs/API.md. */
+
+	public function api_leads( WP_REST_Request $request ): WP_REST_Response {
+		$per    = min( 100, max( 1, absint( $request['per_page'] ) ?: 50 ) );
+		$page   = max( 1, absint( $request['page'] ) );
+		$people = $this->sales->people();
+		$rows   = $this->lead_rows( $request, $per + 1, ( $page - 1 ) * $per );
+		$more   = count( $rows ) > $per;
+		return rest_ensure_response(
+			array(
+				'leads'     => array_map(
+					static function ( $row ) use ( $people ) {
+						return LeadRouter::shape( $row, $people );
+					},
+					array_slice( $rows, 0, $per )
+				),
+				'page'      => $page,
+				'per_page'  => $per,
+				'next_page' => $more ? $page + 1 : null,
+			)
+		);
+	}
+
+	/** @return array<string,mixed>|WP_Error */
+	private function api_shape( int $id ) {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', $id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		return $row ? LeadRouter::shape( $row, $this->sales->people() ) : new WP_Error( 'ace_sales_lead_missing', __( 'That lead does not exist.', 'adaptive-customer-engagement' ), array( 'status' => 404 ) );
+	}
+
+	public function api_lead( WP_REST_Request $request ) {
+		return rest_ensure_response( $this->api_shape( absint( $request['id'] ) ) );
+	}
+
+	public function api_update( WP_REST_Request $request ) {
+		$done = $this->update_lead( $request );
+		return is_wp_error( $done ) ? $done : rest_ensure_response( $this->api_shape( absint( $request['id'] ) ) );
+	}
+
+	/** Raise a lead from another system. It is routed and emailed exactly like one from the website. */
+	public function api_create( WP_REST_Request $request ) {
+		$data    = (array) $request->get_json_params();
+		$contact = (array) ( $data['contact'] ?? array() );
+		if ( '' === trim( (string) ( $contact['email'] ?? '' ) . ( $contact['phone'] ?? '' ) . ( $contact['company'] ?? '' ) . ( $contact['name'] ?? '' ) ) ) {
+			return new WP_Error( 'ace_sales_lead_contact', __( 'Give at least one contact detail: name, company, email or phone.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+		}
+		$ref = sanitize_text_field( (string) ( $data['source_ref'] ?? '' ) ) ?: wp_generate_uuid4();
+		$id  = ( new LeadRouter( $this->sales ) )->raise(
+			array(
+				'kind'            => $data['kind'] ?? 'hot',
+				'source'          => 'api',
+				'source_ref'      => $ref,
+				'postcode'        => $data['postcode'] ?? '',
+				'country'         => $data['country'] ?? 'GB',
+				'product_group'   => $data['product_type'] ?? '',
+				'brand'           => $data['brand'] ?? '',
+				'contact_name'    => $contact['name'] ?? '',
+				'contact_email'   => $contact['email'] ?? '',
+				'contact_phone'   => $contact['phone'] ?? '',
+				'contact_company' => $contact['company'] ?? '',
+				'summary'         => $data['summary'] ?? '',
+				'reasons'         => array( 'api' ),
+				'item_count'      => $data['item_count'] ?? 0,
+				'order_total'     => $data['order_total'] ?? 0,
+				'existing_client' => ! empty( $data['existing_client'] ),
+			)
+		);
+		if ( ! $id ) {
+			return new WP_Error( 'ace_sales_lead_exists', __( 'A lead with that source_ref already exists, or it could not be stored.', 'adaptive-customer-engagement' ), array( 'status' => 409 ) );
+		}
+		$response = rest_ensure_response( $this->api_shape( $id ) );
+		$response->set_status( 201 );
+		return $response;
+	}
+
+	public function api_salespeople(): WP_REST_Response {
+		return rest_ensure_response(
+			array_values(
+				array_map(
+					static function ( $person ) {
+						return array( 'id' => (int) $person['id'], 'name' => (string) $person['name'], 'email' => (string) $person['email'], 'phone' => (string) $person['phone'], 'status' => (string) $person['status'], 'away_until' => (string) $person['away_until'] ?: null, 'product_types' => array_values( (array) $person['product_groups'] ), 'brands' => array_values( (array) $person['brands'] ) );
+					},
+					$this->sales->people()
+				)
+			)
+		);
+	}
+
+	public function api_territories(): WP_REST_Response {
+		return rest_ensure_response( $this->sales->territories() );
+	}
+
+	private function webhook_payload(): array {
+		$settings = Webhooks::settings();
+		return array( 'url' => $settings['url'], 'secret' => $settings['secret'], 'log' => Webhooks::log() );
+	}
+
+	public function save_webhook( WP_REST_Request $request ): WP_REST_Response {
+		Webhooks::save( (array) $request->get_json_params() );
+		return rest_ensure_response( $this->webhook_payload() );
+	}
+
+	public function test_webhook(): WP_REST_Response {
+		$now = current_time( 'mysql', true );
+		Webhooks::send( 'test', LeadRouter::shape( array( 'id' => 0, 'kind' => 'hot', 'status' => 'new', 'source' => 'test', 'source_ref' => 'test', 'postcode' => 'AB1 2CD', 'product_group' => '', 'brand' => '', 'contact_name' => 'Test Person', 'contact_email' => 'test@example.com', 'contact_phone' => '', 'contact_company' => 'Test Company', 'summary' => 'A test event. No lead was created.', 'reasons' => '[]', 'item_count' => 0, 'order_total' => 0, 'order_id' => 0, 'existing_client' => 0, 'territory_id' => 0, 'created_at' => $now, 'updated_at' => $now ) ) );
+		return rest_ensure_response( $this->webhook_payload() );
 	}
 
 	public function save_defaults( WP_REST_Request $request ): WP_REST_Response {
@@ -328,6 +463,7 @@ final class SalesController {
 			'has_zones'      => class_exists( '\WC_Shipping_Zones' ),
 			'outlines'       => $this->outline_url(),
 			'lead_defaults'  => LeadRouter::defaults(),
+			'webhook'        => $this->webhook_payload(),
 		);
 	}
 }

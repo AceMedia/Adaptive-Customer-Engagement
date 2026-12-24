@@ -468,4 +468,67 @@ final class LeadRouter {
 		);
 		$wpdb->update( $table, array( 'notes' => wp_json_encode( $notes ), 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => $lead_id ) );
 	}
+
+	/**
+	 * A lead as the open API and webhooks give it out. Times are UTC, ISO 8601.
+	 *
+	 * @param array<string,mixed>            $row    Lead row.
+	 * @param array<int,array<string,mixed>> $people Salespeople by ID.
+	 * @return array<string,mixed>
+	 */
+	public static function shape( array $row, array $people = array() ): array {
+		$iso     = static function ( $utc ) {
+			return $utc ? gmdate( 'c', (int) strtotime( $utc . ' UTC' ) ) : null;
+		};
+		$reasons = is_array( $row['reasons'] ?? null ) ? $row['reasons'] : ( json_decode( (string) ( $row['reasons'] ?? '' ), true ) ?: array() );
+		$person  = $people[ (int) ( $row['person_id'] ?? 0 ) ] ?? null;
+		return array(
+			'id'              => (int) $row['id'],
+			'kind'            => (string) $row['kind'],
+			'status'          => (string) $row['status'],
+			'outcome'         => $row['outcome'] ?? null ?: null,
+			'source'          => (string) $row['source'],
+			'source_ref'      => (string) $row['source_ref'],
+			'postcode'        => (string) $row['postcode'],
+			'product_type'    => (string) $row['product_group'],
+			'brand'           => (string) $row['brand'],
+			'contact'         => array(
+				'name'    => (string) $row['contact_name'],
+				'email'   => (string) $row['contact_email'],
+				'phone'   => (string) $row['contact_phone'],
+				'company' => (string) $row['contact_company'],
+			),
+			'summary'         => (string) $row['summary'],
+			'reasons'         => array_values( $reasons ),
+			'item_count'      => (int) $row['item_count'],
+			'order_total'     => (float) $row['order_total'],
+			'order_id'        => (int) $row['order_id'] ?: null,
+			'existing_client' => (bool) $row['existing_client'],
+			'salesperson'     => $person ? array( 'id' => (int) $person['id'], 'name' => (string) $person['name'], 'email' => (string) $person['email'] ) : null,
+			'territory_id'    => (int) $row['territory_id'] ?: null,
+			'notes'           => array_map(
+				static function ( $note ) use ( $iso ) {
+					return array( 'at' => $iso( $note['at'] ?? '' ), 'by' => (string) ( $note['by'] ?? '' ), 'text' => (string) ( $note['text'] ?? '' ) );
+				},
+				self::notes( $row )
+			),
+			'contacted_at'    => $iso( $row['contacted_at'] ?? '' ),
+			'created_at'      => $iso( $row['created_at'] ),
+			'updated_at'      => $iso( $row['updated_at'] ),
+		);
+	}
+
+	/** Tell listeners a lead changed: its status, outcome, owner or notes. */
+	public static function updated( int $lead_id ): void {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', $lead_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		if ( $row ) {
+			/**
+			 * Fires after a lead is changed.
+			 *
+			 * @param array<string,mixed> $row The lead row as stored.
+			 */
+			do_action( 'ace_sales_lead_updated', $row );
+		}
+	}
 }

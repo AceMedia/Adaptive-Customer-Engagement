@@ -374,6 +374,7 @@ const REASONS = {
 	public_body: __( 'Council, government or education', TD ),
 	new_business: __( 'Not an existing customer', TD ),
 	repeat_views: __( 'Repeat product views', TD ),
+	api: __( 'Sent in from another system', TD ),
 };
 
 function CatalogueList( { title, help, rows, onChange } ) {
@@ -421,7 +422,20 @@ function CataloguePanel( { catalogue, shopBrands, busy, onSave } ) {
 
 const NO_FILTERS = { status: 'new', kind: '', person: '', group: '', brand: '', territory: '', search: '' };
 
-function LeadsPanel( { people, groups, brands, territories = [], defaults, onSaveDefaults, busy } ) {
+// Spreadsheets treat a leading =, +, - or @ as a formula, so those cells are quoted with a leading apostrophe.
+const csvCell = ( value ) => {
+	const text = String( value ?? '' );
+	return `"${ ( /^[=+\-@]/.test( text ) ? `'${ text }` : text ).replace( /"/g, '""' ) }"`;
+};
+
+function LeadsPanel( { people, groups, brands, territories = [], defaults, webhook, onSaveDefaults, busy } ) {
+	const [ hook, setHook ] = useState( webhook || { url: '', secret: '', log: [] } );
+	const [ hookUrl, setHookUrl ] = useState( webhook?.url || '' );
+	const [ hookBusy, setHookBusy ] = useState( false );
+	const saveHook = ( path, body ) => {
+		setHookBusy( true );
+		return api( path, 'POST', body ).then( setHook ).catch( ( failure ) => setFailed( failure.message ) ).finally( () => setHookBusy( false ) );
+	};
 	const [ state, setState ] = useState( null );
 	const [ filters, setFilters ] = useState( NO_FILTERS );
 	const [ open, setOpen ] = useState( 0 );
@@ -453,6 +467,15 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, onSav
 		return { new: __( 'Waiting', TD ), contacted: __( 'Contacted', TD ), closed: __( 'Closed', TD ) }[ lead.status ] || lead.status;
 	};
 	const when = ( utc ) => new Date( `${ utc.replace( ' ', 'T' ) }Z` ).toLocaleString( undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } );
+	const downloadCsv = () => {
+		const head = [ 'Received', 'Kind', 'Status', 'Salesperson', 'Company', 'Name', 'Email', 'Phone', 'Postcode', 'Product type', 'Brand', 'Items', 'Value', 'Summary', 'Notes' ];
+		const rows = state.leads.map( ( lead ) => [ lead.created_at, lead.kind, lead.outcome || lead.status, names[ lead.person_id ] || '', lead.contact_company, lead.contact_name, lead.contact_email, lead.contact_phone, lead.postcode, groups[ lead.product_group ] || lead.product_group, brands[ lead.brand ] || lead.brand, lead.item_count, lead.order_total, lead.summary, lead.notes.map( ( one ) => one.text ).join( ' | ' ) ] );
+		const link = document.createElement( 'a' );
+		link.href = URL.createObjectURL( new Blob( [ '\ufeff' + [ head, ...rows ].map( ( row ) => row.map( csvCell ).join( ',' ) ).join( '\r\n' ) ], { type: 'text/csv' } ) );
+		link.download = `leads-${ new Date().toISOString().slice( 0, 10 ) }.csv`;
+		link.click();
+		URL.revokeObjectURL( link.href );
+	};
 	if ( ! state ) {
 		return <Spinner />;
 	}
@@ -471,6 +494,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, onSav
 			<p className="ace-sales__hint">
 				{ sprintf( /* translators: %d: number of leads */ _n( '%d lead shown', '%d leads shown', state.leads.length, TD ), state.leads.length ) }
 				{ filtered && <> · <Button variant="link" onClick={ () => setFilters( NO_FILTERS ) }>{ __( 'Clear filters', TD ) }</Button></> }
+				{ state.leads.length > 0 && <> · <Button variant="link" onClick={ downloadCsv }>{ __( 'Download as CSV', TD ) }</Button></> }
 			</p>
 			{ failed && <Notice status="error" isDismissible={ false }>{ failed }</Notice> }
 			{ ! failed && ! state.leads.length && <p>{ __( 'No leads match.', TD ) }</p> }
@@ -533,6 +557,20 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, onSav
 					<TextControl __nextHasNoMarginBottom type="number" min="0" max="23" label={ __( 'Send the digest at this hour (0 to 23)', TD ) } value={ form.digest_hour } onChange={ ( value ) => setForm( { ...form, digest_hour: Number( value ) } ) } />
 					<TextControl __nextHasNoMarginBottom type="email" label={ __( 'Send leads nobody covers to', TD ) } value={ form.unassigned_email } onChange={ ( value ) => setForm( { ...form, unassigned_email: value } ) } />
 					<Button variant="primary" disabled={ busy } onClick={ () => onSaveDefaults( form ) }>{ __( 'Save lead settings', TD ) }</Button>
+					<h3>{ __( 'Send leads to another system', TD ) }</h3>
+					<p className="ace-sales__hint">{ __( 'Each new lead and each change is posted to this address as JSON, signed with the secret below. Leave it empty to send nothing. Other systems can also read and add leads through the API, signed in with a WordPress application password.', TD ) }</p>
+					<TextControl __nextHasNoMarginBottom type="url" label={ __( 'Address to post to', TD ) } placeholder="https://" value={ hookUrl } onChange={ setHookUrl } />
+					{ hook.secret && <TextControl __nextHasNoMarginBottom readOnly label={ __( 'Signing secret', TD ) } value={ hook.secret } onChange={ () => {} } onFocus={ ( event ) => event.target.select() } /> }
+					<div className="ace-sales__actions">
+						<Button variant="primary" disabled={ hookBusy } onClick={ () => saveHook( '/admin/sales/webhook', { url: hookUrl } ) }>{ __( 'Save address', TD ) }</Button>
+						<Button variant="secondary" disabled={ hookBusy || ! hook.url } onClick={ () => saveHook( '/admin/sales/webhook/test' ) }>{ __( 'Send a test', TD ) }</Button>
+						{ hook.secret && <Button variant="tertiary" isDestructive disabled={ hookBusy } onClick={ () => window.confirm( __( 'Make a new secret? The receiving system must be given the new one.', TD ) ) && saveHook( '/admin/sales/webhook', { url: hookUrl, new_secret: true } ) }>{ __( 'New secret', TD ) }</Button> }
+					</div>
+					{ hook.log.length > 0 && (
+						<ul className="ace-sales__notes">
+							{ hook.log.slice( 0, 8 ).map( ( one, index ) => <li key={ index }><em>{ when( one.at ) }</em> { one.event } · { one.ok ? __( 'delivered', TD ) : `${ __( 'failed', TD ) } (${ one.status || one.error })` }{ one.attempt > 1 ? ` · ${ sprintf( /* translators: %d: attempt number */ __( 'attempt %d', TD ), one.attempt ) }` : '' }</li> ) }
+						</ul>
+					) }
 				</>
 			) }
 		</div>
@@ -971,7 +1009,7 @@ export default function SalesView( { active } ) {
 					) }
 
 					{ tab === 'leads' && (
-						<LeadsPanel people={ people } groups={ groups } brands={ brands } territories={ territories } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
+						<LeadsPanel people={ people } groups={ groups } brands={ brands } territories={ territories } webhook={ data.webhook } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
 					) }
 
 					{ tab === 'catalogue' && (
