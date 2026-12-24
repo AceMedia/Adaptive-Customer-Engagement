@@ -10,6 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Admin;
 
 use ACE\AdaptiveCustomerEngagement\Database\Schema;
 use ACE\AdaptiveCustomerEngagement\Sales\LeadRouter;
+use ACE\AdaptiveCustomerEngagement\Sales\Prospects;
 use ACE\AdaptiveCustomerEngagement\Sales\SalesRepository;
 use ACE\AdaptiveCustomerEngagement\Security\Capabilities;
 
@@ -30,6 +31,9 @@ final class DashboardWidgets {
 		// Leads carry contact details, so they need the same permission as the leads inbox.
 		if ( current_user_can( Capabilities::MANAGE ) && ( LeadRouter::is_collecting( new SalesRepository() ) || $this->leads()['waiting'] ) ) {
 			wp_add_dashboard_widget( 'ace_leads_widget', esc_html__( 'Leads needing a reply', 'adaptive-customer-engagement' ), array( $this, 'render_leads' ) );
+		}
+		if ( current_user_can( Capabilities::MANAGE ) && Prospects::source() ) {
+			wp_add_dashboard_widget( 'ace_prospects_widget', esc_html__( 'Businesses to contact', 'adaptive-customer-engagement' ), array( $this, 'render_prospects' ) );
 		}
 		if ( current_user_can( Capabilities::VIEW ) || current_user_can( Capabilities::MANAGE ) ) {
 			wp_add_dashboard_widget( 'ace_companies_widget', esc_html__( 'Organisations visiting', 'adaptive-customer-engagement' ), array( $this, 'render_companies' ) );
@@ -180,6 +184,34 @@ final class DashboardWidgets {
 		$this->link( 'sales', __( 'Open leads', 'adaptive-customer-engagement' ), array( 'ace_tab' => 'leads' ) );
 	}
 
+	public function render_prospects(): void {
+		$list  = ( new Prospects() )->page( 0, false );
+		$empty = array(
+			'not_set_up' => __( 'Choose what makes a business worth contacting, and suggestions appear here.', 'adaptive-customer-engagement' ),
+			'no_area'    => __( 'Add a sales territory, or choose the postcodes to look in, and suggestions appear here.', 'adaptive-customer-engagement' ),
+			'pending'    => __( 'Suggestions are being looked up. Reload this page in a minute or two.', 'adaptive-customer-engagement' ),
+			'error'      => $list['message'],
+			'ok'         => __( 'Nothing matches at the moment. Suggestions are looked up again through the day.', 'adaptive-customer-engagement' ),
+		);
+		if ( ! $list['items'] ) {
+			echo '<p>' . esc_html( $empty[ $list['state'] ] ?? '' ) . '</p>';
+		} else {
+			$this->table(
+				array( __( 'Suggested', 'adaptive-customer-engagement' ), __( 'Postcode', 'adaptive-customer-engagement' ) ),
+				array_map(
+					static function ( $item ) {
+						return array( (string) $item['name'], implode( ' · ', array_filter( array( $item['type'] ?? '', $item['reasons'][0] ?? '' ) ) ), (string) $item['postcode'] );
+					},
+					array_slice( $list['items'], 0, self::ROWS )
+				)
+			);
+			if ( $list['credits'] ) {
+				echo '<p class="description">' . esc_html( implode( ' ', $list['credits'] ) ) . '</p>';
+			}
+		}
+		$this->link( 'sales', 'not_set_up' === $list['state'] ? __( 'Choose what to look for', 'adaptive-customer-engagement' ) : __( 'Open prospects', 'adaptive-customer-engagement' ), array( 'ace_tab' => 'prospects' ) );
+	}
+
 	public function render_companies(): void {
 		$rows = $this->cached( 'companies' );
 		if ( ! $rows ) {
@@ -223,7 +255,7 @@ final class DashboardWidgets {
 				)
 			);
 		}
-		$this->link( '', __( 'Open Adaptive Engagement', 'adaptive-customer-engagement' ) );
+		$this->link( 'insight', __( 'Open product insight', 'adaptive-customer-engagement' ) );
 	}
 
 	/** The visit queries read a lot of rows, so the dashboard keeps their answers for a few minutes. */

@@ -260,6 +260,19 @@ final class AdminController {
 
 		register_rest_route(
 			$this->namespace,
+			'/admin/insight',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => array( $this, 'can_view' ),
+				'callback'            => static function ( WP_REST_Request $request ): WP_REST_Response {
+					return new WP_REST_Response( ( new \ACE\AdaptiveCustomerEngagement\Admin\ProductInsight() )->cached( (int) $request['days'] ) );
+				},
+				'args'                => array( 'days' => array( 'type' => 'integer', 'enum' => \ACE\AdaptiveCustomerEngagement\Admin\ProductInsight::PERIODS, 'default' => 30 ) ),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
 			'/admin/commerce',
 			array(
 				'methods'             => 'GET',

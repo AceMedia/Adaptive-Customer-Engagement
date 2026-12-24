@@ -24,5 +24,6 @@ final class Deactivator {
 		wp_clear_scheduled_hook( 'ace_sales_lead_reminders' );
 		wp_clear_scheduled_hook( 'ace_sales_weekly_report' );
 		wp_unschedule_hook( 'ace_sales_webhook_send' );
+		wp_unschedule_hook( 'ace_prospects_refresh' );
 	}
 }

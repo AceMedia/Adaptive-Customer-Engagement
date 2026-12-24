@@ -10,7 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Database;
 defined( 'ABSPATH' ) || exit;
 
 final class Schema {
-	public const SCHEMA_VERSION        = '0.1.22';
+	public const SCHEMA_VERSION        = '0.1.23';
 	public const SCHEMA_VERSION_OPTION = 'ace_schema_version';
 
 	/**
@@ -436,6 +436,17 @@ final class Schema {
 			KEY created_at (created_at)
 		) {$collate};";
 
+		$tables[] = 'CREATE TABLE ' . self::table_name( 'prospect_marks' ) . " (
+			ref VARCHAR(80) NOT NULL,
+			status VARCHAR(16) NOT NULL,
+			name VARCHAR(190) NOT NULL,
+			lead_id BIGINT UNSIGNED NULL,
+			marked_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			marked_at DATETIME NOT NULL,
+			PRIMARY KEY  (ref),
+			KEY status (status, marked_at)
+		) {$collate};";
+
 		$tables[] = 'CREATE TABLE ' . self::table_name( 'form_submissions' ) . " (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 			session_id BIGINT UNSIGNED NULL,
@@ -585,6 +596,7 @@ final class Schema {
 			self::table_name( 'sales_territories' ),
 			self::table_name( 'sales_leads' ),
 			self::table_name( 'match_verdicts' ),
+			self::table_name( 'prospect_marks' ),
 		);
 	}
 

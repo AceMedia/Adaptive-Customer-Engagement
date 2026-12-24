@@ -138,6 +138,7 @@ final class Plugin {
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Report() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\RepWorkspace() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Admin\DashboardWidgets() )->register();
+		add_action( \ACE\AdaptiveCustomerEngagement\Sales\Prospects::REFRESH, static function (): void { ( new \ACE\AdaptiveCustomerEngagement\Sales\Prospects() )->page(); } );
 		( new \ACE\AdaptiveCustomerEngagement\Enrichment\MatchEvidence() )->register();
 		add_action( 'admin_post_ace_export_sessions', array( $admin, 'export_sessions' ) );
 		add_action( 'admin_post_ace_export_companies', array( $admin, 'export_companies' ) );

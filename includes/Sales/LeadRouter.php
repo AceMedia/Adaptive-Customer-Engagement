@@ -435,6 +435,7 @@ final class LeadRouter {
 			'new_business' => 'not an existing customer',
 			'repeat_views' => 'repeat product views',
 			'needs_review' => 'weak company match, check before contacting',
+			'prospect'     => 'suggested, they have not been in touch',
 		);
 		$reasons = array_map(
 			static function ( $reason ) use ( $labels ) {

@@ -9,6 +9,7 @@ namespace ACE\AdaptiveCustomerEngagement\REST;
 
 use ACE\AdaptiveCustomerEngagement\Database\Schema;
 use ACE\AdaptiveCustomerEngagement\Sales\LeadRouter;
+use ACE\AdaptiveCustomerEngagement\Sales\Prospects;
 use ACE\AdaptiveCustomerEngagement\Sales\Report;
 use ACE\AdaptiveCustomerEngagement\Sales\SalesRepository;
 use ACE\AdaptiveCustomerEngagement\Sales\Webhooks;
@@ -64,6 +65,10 @@ final class SalesController {
 			array( '/report', 'GET', 'report' ),
 			array( '/admin/sales/report', 'GET', 'report' ),
 			array( '/admin/sales/accuracy', 'GET', 'accuracy' ),
+			array( '/admin/sales/prospects', 'GET', 'prospects' ),
+			array( '/admin/sales/prospects', 'PUT', 'mark_prospect' ),
+			array( '/admin/sales/prospects/settings', 'GET', 'prospect_settings' ),
+			array( '/admin/sales/prospects/settings', 'POST', 'save_prospect_settings' ),
 		);
 		foreach ( $routes as $route ) {
 			register_rest_route(
@@ -217,6 +222,39 @@ final class SalesController {
 	/** How often each source of company matches is right. */
 	public function accuracy( WP_REST_Request $request ): WP_REST_Response {
 		return rest_ensure_response( ( new \ACE\AdaptiveCustomerEngagement\Enrichment\MatchEvidence() )->accuracy( absint( $request['days'] ) ?: 90 ) );
+	}
+
+	public function prospects( WP_REST_Request $request ): WP_REST_Response {
+		return rest_ensure_response( ( new Prospects( $this->sales ) )->page( absint( $request['offset'] ) ) );
+	}
+
+	public function mark_prospect( WP_REST_Request $request ) {
+		$data   = (array) $request->get_json_params();
+		$status = (string) ( $data['status'] ?? '' );
+		if ( ! in_array( $status, array( 'dismissed', 'back', 'lead' ), true ) ) {
+			return new WP_Error( 'ace_prospect_status', __( 'Say whether to add it as a lead, set it aside or put it back.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+		}
+		$lead = ( new Prospects( $this->sales ) )->mark( (array) ( $data['item'] ?? array() ), $status );
+		return is_wp_error( $lead ) ? $lead : rest_ensure_response( array( 'lead_id' => $lead ) );
+	}
+
+	/** The choices a source offers, what this site picked, and what has been set aside. */
+	public function prospect_settings() {
+		$source  = Prospects::source();
+		$choices = $source ? call_user_func( $source['choices'] ) : array();
+		return is_wp_error( $choices ) ? $choices : rest_ensure_response(
+			array(
+				'label'     => (string) ( $source['label'] ?? '' ),
+				'choices'   => $choices + array( 'types' => array(), 'reasons' => array() ),
+				'settings'  => array( 'reasons' => (object) Prospects::settings()['reasons'] ) + Prospects::settings(),
+				'set_aside' => ( new Prospects( $this->sales ) )->set_aside(),
+			)
+		);
+	}
+
+	public function save_prospect_settings( WP_REST_Request $request ) {
+		Prospects::save_settings( (array) $request->get_json_params() );
+		return $this->prospect_settings();
 	}
 
 	public function update_lead( WP_REST_Request $request ) {
@@ -495,6 +533,7 @@ final class SalesController {
 			'outlines'       => $this->outline_url(),
 			'lead_defaults'  => LeadRouter::defaults(),
 			'webhook'        => $this->webhook_payload(),
+			'prospects'      => null !== Prospects::source(),
 		);
 	}
 }

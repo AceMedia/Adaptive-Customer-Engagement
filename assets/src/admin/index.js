@@ -7,6 +7,7 @@ import { PieChart } from '@mui/x-charts/PieChart';
 import { render } from '@wordpress/element';
 import './style.scss';
 
+const InsightView = lazy(() => import(/* webpackChunkName: "admin-insight" */ './insight'));
 const SalesView = lazy(() => import(/* webpackChunkName: "admin-sales" */ './sales'));
 
 const config = window.ACEAdminConfig || {};
@@ -91,7 +92,7 @@ const NAV_GROUPS = [
 	},
 	{
 		label: __('Reporting', 'adaptive-customer-engagement'),
-		items: ['sessions', 'companies', 'commerce', 'calls', 'chats', 'forms', 'sales'],
+		items: ['sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms', 'sales'],
 	},
 	{
 		label: __('Setup', 'adaptive-customer-engagement'),
@@ -113,6 +114,11 @@ const PAGE_META = {
 		title: __('Companies', 'adaptive-customer-engagement'),
 		icon: 'building',
 		description: __('Review enriched company records, confidence levels, and priority signals for the organisations appearing in your tracked journeys.', 'adaptive-customer-engagement'),
+	},
+	insight: {
+		title: __('Product and service insight', 'adaptive-customer-engagement'),
+		icon: 'lightbulb',
+		description: __('See which products and services are gaining or losing interest, which organisations look at them, and which are viewed without anyone getting in touch.', 'adaptive-customer-engagement'),
 	},
 	commerce: {
 		title: __('WooCommerce interest', 'adaptive-customer-engagement'),
@@ -459,6 +465,33 @@ function getExportUrl(action, params = {}) {
 	return url.toString();
 }
 
+/** A table that scrolls inside its own frame when it is wider than the space it has. */
+function DataTable(props) {
+	const frame = useRef(null);
+	const [wide, setWide] = useState(false);
+
+	useEffect(() => {
+		const node = frame.current;
+		const watcher = new window.ResizeObserver(() => setWide(node.scrollWidth > node.clientWidth + 1));
+
+		watcher.observe(node);
+		watcher.observe(node.firstChild);
+
+		return () => watcher.disconnect();
+	}, []);
+
+	return createElement(
+		'div',
+		{
+			ref: frame,
+			className: 'ace-admin-tablewrap',
+			// Only a frame that scrolls needs to be reachable from the keyboard.
+			...(wide ? { tabIndex: 0, role: 'region', 'aria-label': __('Table, scrolls sideways', 'adaptive-customer-engagement') } : {}),
+		},
+		createElement('table', props)
+	);
+}
+
 function AdminShell({ page, alerts = [], onDismissAlert, hideHero = false, children }) {
 	const meta = PAGE_META[page] || {
 		title: __('Adaptive Customer Engagement', 'adaptive-customer-engagement'),
@@ -655,7 +688,7 @@ function SessionsTable({ items, onView }) {
 	}
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -1476,7 +1509,7 @@ function FormSubmissionsTable({ items, onSessionView, onCompanyView }) {
 	}
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -1598,7 +1631,7 @@ function WooCommerceInterestTable({ items, type = 'product', onNavigate }) {
 	}
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -1953,7 +1986,7 @@ function ChatsTable({ items, onView, onSessionView, onCompanyView }) {
 	}
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -2511,7 +2544,7 @@ function ChatDetailPanel({ detail, onClose, onStatusChange, onReply, onWorkflowS
 						null,
 						createElement('h3', { style: { marginTop: 0 } }, __('Conversation facts', 'adaptive-customer-engagement')),
 						createElement(
-							'table',
+							DataTable,
 							{ className: 'widefat striped', style: { marginBottom: 0 } },
 							createElement(
 								'tbody',
@@ -3108,7 +3141,7 @@ function SessionDetailPanel({ detail, onClose }) {
 						null,
 						createElement('h3', { style: { marginTop: 0 } }, __('Timeline', 'adaptive-customer-engagement')),
 						createElement(
-							'table',
+							DataTable,
 							{ className: 'widefat striped' },
 							createElement(
 								'thead',
@@ -3161,7 +3194,7 @@ function SessionDetailPanel({ detail, onClose }) {
 						null,
 						createElement('h3', { style: { marginTop: 0 } }, __('Session facts', 'adaptive-customer-engagement')),
 						createElement(
-							'table',
+							DataTable,
 							{ className: 'widefat striped', style: { marginBottom: 0 } },
 							createElement(
 								'tbody',
@@ -3200,7 +3233,7 @@ function CompaniesTable({ items, onView, compact = false }) {
 		: ['Company', 'Type', 'Domain', 'Confidence', 'Priority', 'Why it scored', 'Sessions', 'Events', 'Calls', 'Last seen', 'Actions'];
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -3441,7 +3474,7 @@ function CompanyDetailPanel({ detail, onClose }) {
 						null,
 						createElement('h3', { style: { marginTop: 0 } }, __('Company facts', 'adaptive-customer-engagement')),
 						createElement(
-							'table',
+							DataTable,
 							{ className: 'widefat striped', style: { marginBottom: 0 } },
 							createElement(
 								'tbody',
@@ -3480,7 +3513,7 @@ function CallsTable({ items, onView, onNumberView, onSessionView, onCompanyView 
 	}
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -3695,7 +3728,7 @@ function CallDetailPanel({ detail, onClose }) {
 						null,
 						createElement('h3', { style: { marginTop: 0 } }, __('Call facts', 'adaptive-customer-engagement')),
 						createElement(
-							'table',
+							DataTable,
 							{ className: 'widefat striped', style: { marginBottom: 0 } },
 							createElement(
 								'tbody',
@@ -3825,7 +3858,7 @@ function UnifiedNumbersTable({ localItems, connectItems, connectError, onView, o
 		null,
 		connectError ? createElement(Notice, { status: 'warning', isDismissible: false }, connectError) : null,
 		createElement(
-			'table',
+			DataTable,
 			{ className: 'widefat striped' },
 			createElement(
 				'thead',
@@ -3905,7 +3938,7 @@ function AvailableConnectNumbersTable({ items, onClaim, busy }) {
 	}
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -3945,7 +3978,7 @@ function ConnectContactFlowsTable({ items }) {
 	}
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -3982,7 +4015,7 @@ function ConnectQueuesTable({ items }) {
 	}
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -4017,7 +4050,7 @@ function ConnectQueueFlowsTable({ items }) {
 	}
 
 	return createElement(
-		'table',
+		DataTable,
 		{ className: 'widefat striped' },
 		createElement(
 			'thead',
@@ -4716,7 +4749,7 @@ function NumberDetailPanel({ detail, onClose, onEditStart, onEditChange, onSaveE
 				createElement('h3', { style: { marginTop: 0 } }, __('Amazon Connect', 'adaptive-customer-engagement')),
 				connectNumberError ? createElement(Notice, { status: 'warning', isDismissible: false }, connectNumberError) : null,
 				createElement(
-					'table',
+					DataTable,
 					{ className: 'widefat striped', style: { marginBottom: 0 } },
 					createElement(
 						'tbody',
@@ -4763,7 +4796,7 @@ function NumberDetailPanel({ detail, onClose, onEditStart, onEditChange, onSaveE
 				null,
 				createElement('h3', { style: { marginTop: 0 } }, __('Routing facts', 'adaptive-customer-engagement')),
 				createElement(
-					'table',
+					DataTable,
 					{ className: 'widefat striped', style: { marginBottom: 0 } },
 					createElement(
 						'tbody',
@@ -6569,7 +6602,7 @@ function App() {
 		};
 	}, []);
 
-	const screenOrder = ['dashboard', 'sessions', 'companies', 'commerce', 'calls', 'chats', 'forms', 'sales', 'numbers', 'settings', 'privacy', 'enrichment', 'amazon-connect', 'ai-agent', 'import-export'];
+	const screenOrder = ['dashboard', 'sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms', 'sales', 'numbers', 'settings', 'privacy', 'enrichment', 'amazon-connect', 'ai-agent', 'import-export'];
 	const hideHero = (
 		(page === 'chats' && !!route?.params?.get('ace_chat'))
 		|| (page === 'sessions' && !!route?.params?.get('ace_session'))
@@ -6580,6 +6613,7 @@ function App() {
 		dashboard: createElement(DashboardView, { active: page === 'dashboard' }),
 		sessions: createElement(SessionsView, { active: page === 'sessions', route }),
 		companies: createElement(CompaniesView, { active: page === 'companies', route }),
+		insight: createElement(Suspense, { fallback: createElement(Spinner) }, createElement(InsightView, { active: page === 'insight', request, Table: DataTable, companyUrl: (id) => getAdminPageUrl('companies', { ace_company: id }) })),
 		commerce: createElement(CommerceView, { active: page === 'commerce' }),
 		calls: createElement(CallsView, { active: page === 'calls', route }),
 		chats: createElement(ChatsView, { active: page === 'chats', route }),

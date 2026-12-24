@@ -184,13 +184,16 @@ function districtCentre( feature ) {
 
 const escapeHtml = ( text ) => String( text ?? '' ).replace( /[&<>"]/g, ( char ) => ( { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ char ] ) );
 
+const NO_PLACES = [];
+
 /**
- * The territory map. `leads` (each { kind, postcode, title, sub }) are drawn as markers on the
+ * The territory map. `places` (each { ref, name, note, lat, lng }) are drawn as pins where they
+ * are, and the map moves to show them. `leads` (each { kind, postcode, title, sub }) are drawn as markers on the
  * district they came from, limited to `leadKinds`. With `focus` the map opens on the territories
  * it was given, which is how a salesperson sees just their own patch; `showGaps` off leaves
  * out the red hatching for products nobody covers, which is a manager's concern.
  */
-export function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick, leads = [], leadKinds = [ 'hot', 'warm' ], focus = false, showGaps = true, onUnplaced } ) {
+export function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick, leads = [], leadKinds = [ 'hot', 'warm' ], focus = false, showGaps = true, onUnplaced, places = NO_PLACES, onPlace } ) {
 	const node = useRef( null );
 	const map = useRef( null );
 	const features = useRef( null );
@@ -198,7 +201,7 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 	const fitted = useRef( false );
 	const latest = useRef( {} );
 	const [ ready, setReady ] = useState( false );
-	latest.current = { onPick, territories, people };
+	latest.current = { onPick, onPlace, territories, people };
 
 	useEffect( () => {
 		if ( ! outlines || map.current ) {
@@ -229,6 +232,8 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 				'circle-stroke-color': [ 'case', [ '>', [ 'get', 'overdue' ], 0 ], '#1d2327', '#ffffff' ],
 				'circle-stroke-width': [ 'case', [ '>', [ 'get', 'overdue' ], 0 ], 4, 2.5 ],
 			} } );
+			instance.addSource( 'places', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } );
+			instance.addLayer( { id: 'place-dots', type: 'circle', source: 'places', paint: { 'circle-radius': [ 'interpolate', [ 'linear' ], [ 'zoom' ], 5, 5, 12, 9 ], 'circle-color': '#0b7285', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } } );
 			const leadPopup = ( event ) => {
 				const props = event.features[ 0 ].properties;
 				instance.getCanvas().style.cursor = 'pointer';
@@ -237,8 +242,11 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 			instance.on( 'mousemove', 'lead-dots', leadPopup );
 			instance.on( 'click', 'lead-dots', leadPopup );
 			instance.on( 'mouseleave', 'lead-dots', () => popup.remove() );
+			instance.on( 'mousemove', 'place-dots', leadPopup );
+			instance.on( 'mouseleave', 'place-dots', () => popup.remove() );
+			instance.on( 'click', 'place-dots', ( event ) => latest.current.onPlace?.( event.features[ 0 ].properties.ref ) );
 			instance.on( 'mousemove', 'district-fill', ( event ) => {
-				if ( instance.queryRenderedFeatures( event.point, { layers: [ 'lead-dots' ] } ).length ) {
+				if ( instance.queryRenderedFeatures( event.point, { layers: [ 'lead-dots', 'place-dots' ] } ).length ) {
 					return;
 				}
 				const props = event.features[ 0 ].properties;
@@ -250,7 +258,7 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 				popup.remove();
 			} );
 			instance.on( 'click', 'district-fill', ( event ) => {
-				if ( instance.queryRenderedFeatures( event.point, { layers: [ 'lead-dots' ] } ).length ) {
+				if ( instance.queryRenderedFeatures( event.point, { layers: [ 'lead-dots', 'place-dots' ] } ).length ) {
 					return;
 				}
 				const props = event.features[ 0 ].properties;
@@ -365,6 +373,23 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 		map.current.getSource( 'leads' ).setData( { type: 'FeatureCollection', features: points } );
 	}, [ ready, leads, leadKinds.join( ',' ) ] );
 
+	useEffect( () => {
+		if ( ! ready ) {
+			return;
+		}
+		const placed = places.filter( ( place ) => Number.isFinite( place.lat ) && Number.isFinite( place.lng ) );
+		map.current.getSource( 'places' ).setData( { type: 'FeatureCollection', features: placed.map( ( place ) => ( {
+			type: 'Feature',
+			geometry: { type: 'Point', coordinates: [ place.lng, place.lat ] },
+			properties: { ref: place.ref, html: `<strong>${ escapeHtml( place.name ) }</strong>${ place.note ? `<br><small>${ escapeHtml( place.note ) }</small>` : '' }` },
+		} ) ) } );
+		if ( placed.length ) {
+			const lngs = placed.map( ( place ) => place.lng );
+			const lats = placed.map( ( place ) => place.lat );
+			map.current.fitBounds( [ [ Math.min( ...lngs ), Math.min( ...lats ) ], [ Math.max( ...lngs ), Math.max( ...lats ) ] ], { padding: 60, maxZoom: 12, animate: false } );
+		}
+	}, [ ready, places ] );
+
 	return <div ref={ node } className="ace-sales__map" />;
 }
 
@@ -376,6 +401,7 @@ const REASONS = {
 	new_business: __( 'Not an existing customer', TD ),
 	repeat_views: __( 'Repeat product views', TD ),
 	needs_review: __( 'Weak company match: check before contacting', TD ),
+	prospect: __( 'Suggested: they have not been in touch', TD ),
 	api: __( 'Sent in from another system', TD ),
 };
 
@@ -473,6 +499,201 @@ function MatchEvidence( { lead, review, label, busy, when, onVerdict } ) {
 					</div>
 				</>
 			) }
+		</div>
+	);
+}
+
+/** What to look for: where, which kinds of business, and what makes one worth contacting. */
+function ProspectChoices( { setup, hasTerritories, busy, onSave, onCancel } ) {
+	const { choices } = setup;
+	const [ draft, setDraft ] = useState( () => ( {
+		...setup.settings,
+		where: setup.settings.where === 'territories' && ! hasTerritories ? ( setup.settings.areas.length ? 'areas' : 'everywhere' ) : setup.settings.where,
+		areas: setup.settings.areas.join( ', ' ),
+	} ) );
+	const setReason = ( id, change ) => {
+		const reasons = { ...draft.reasons };
+		if ( change ) {
+			reasons[ id ] = { ...reasons[ id ], ...change };
+		} else {
+			delete reasons[ id ];
+		}
+		setDraft( { ...draft, reasons } );
+	};
+	return (
+		<div className="ace-sales__form">
+			<h3>{ __( 'What to look for', TD ) }</h3>
+			<SelectControl
+				__nextHasNoMarginBottom
+				label={ __( 'Where', TD ) }
+				value={ draft.where }
+				options={ [
+					{ value: 'territories', label: __( 'Our sales territories', TD ), disabled: ! hasTerritories },
+					{ value: 'areas', label: __( 'Postcodes I choose', TD ) },
+					{ value: 'everywhere', label: __( 'The whole UK', TD ) },
+				] }
+				onChange={ ( where ) => setDraft( { ...draft, where } ) }
+			/>
+			{ draft.where === 'areas' && <TextControl __nextHasNoMarginBottom label={ __( 'Postcode areas or districts', TD ) } help={ __( 'For example: S, DN1, LS10', TD ) } value={ draft.areas } onChange={ ( areas ) => setDraft( { ...draft, areas } ) } /> }
+			<fieldset>
+				<legend>{ __( 'Worth contacting when', TD ) }</legend>
+				{ choices.reasons.map( ( reason ) => {
+					const picked = draft.reasons[ reason.id ];
+					return (
+						<div key={ reason.id } className="ace-sales__choice">
+							<CheckboxControl
+								__nextHasNoMarginBottom
+								label={ reason.label }
+								help={ reason.help }
+								checked={ !! picked }
+								onChange={ ( on ) => setReason( reason.id, on ? { within_days: reason.within_days || 90, weight: reason.weight, limit: reason.limit?.default ?? null, required: false, words: [] } : null ) }
+							/>
+							{ picked && (
+								<div className="ace-sales__choiceset">
+									{ reason.words && <TextControl __nextHasNoMarginBottom className="ace-sales__words" label={ reason.words.label } help={ reason.words.help } value={ Array.isArray( picked.words ) ? picked.words.join( ', ' ) : picked.words || '' } onChange={ ( words ) => setReason( reason.id, { words } ) } /> }
+									{ reason.limit && <TextControl __nextHasNoMarginBottom type="number" min={ reason.limit.min } max={ reason.limit.max } label={ reason.limit.label } value={ picked.limit ?? '' } onChange={ ( limit ) => setReason( reason.id, { limit } ) } /> }
+									{ !! reason.within_days && <TextControl __nextHasNoMarginBottom type="number" min={ 1 } label={ __( 'In the last (days)', TD ) } value={ picked.within_days } onChange={ ( days ) => setReason( reason.id, { within_days: days } ) } /> }
+									<SelectControl __nextHasNoMarginBottom label={ __( 'How much it matters', TD ) } value={ [ 2, 5 ].find( ( step ) => picked.weight <= step ) || 10 } options={ [ { value: 2, label: __( 'A little', TD ) }, { value: 5, label: __( 'Quite a lot', TD ) }, { value: 10, label: __( 'Most', TD ) } ] } onChange={ ( weight ) => setReason( reason.id, { weight: Number( weight ) } ) } />
+									<CheckboxControl __nextHasNoMarginBottom label={ __( 'Only show businesses with this', TD ) } checked={ !! picked.required } onChange={ ( required ) => setReason( reason.id, { required } ) } />
+								</div>
+							) }
+						</div>
+					);
+				} ) }
+			</fieldset>
+			{ choices.types.length > 0 && (
+				<fieldset>
+					<legend>{ __( 'Kinds of business (none ticked means all)', TD ) }</legend>
+					<div className="ace-sales__kinds">
+						{ choices.types.map( ( type ) => <CheckboxControl __nextHasNoMarginBottom key={ type } label={ type } checked={ draft.types.includes( type ) } onChange={ ( on ) => setDraft( { ...draft, types: on ? [ ...draft.types, type ] : draft.types.filter( ( one ) => one !== type ) } ) } /> ) }
+					</div>
+				</fieldset>
+			) }
+			{ setup.set_aside.length > 0 && (
+				<details>
+					<summary>{ sprintf( /* translators: %d: number of businesses */ __( 'Set aside (%d)', TD ), setup.set_aside.length ) }</summary>
+					<ul className="ace-sales__facts">
+						{ setup.set_aside.map( ( one ) => <li key={ one.ref }>{ one.name } <Button variant="link" disabled={ busy } onClick={ () => onSave( null, one ) }>{ __( 'Put back', TD ) }</Button></li> ) }
+					</ul>
+				</details>
+			) }
+			<div className="ace-sales__actions">
+				<Button variant="primary" isBusy={ busy } disabled={ busy || ! Object.keys( draft.reasons ).length || choices.reasons.some( ( one ) => one.words && draft.reasons[ one.id ] && ! String( draft.reasons[ one.id ].words || '' ).trim() ) || ( draft.where === 'areas' && ! draft.areas.trim() ) } onClick={ () => onSave( draft ) }>{ __( 'Find businesses', TD ) }</Button>
+				{ onCancel && <Button variant="tertiary" disabled={ busy } onClick={ onCancel }>{ __( 'Cancel', TD ) }</Button> }
+			</div>
+		</div>
+	);
+}
+
+/** Businesses worth contacting, strongest case first, each with the facts that put it there. */
+function ProspectsPanel( { hasTerritories, chosen, onPlaces } ) {
+	const [ list, setList ] = useState( null );
+	const [ setup, setSetup ] = useState( null );
+	const [ choosing, setChoosing ] = useState( false );
+	const [ busy, setBusy ] = useState( false );
+	const [ error, setError ] = useState( '' );
+	const [ done, setDone ] = useState( null );
+	const rows = useRef( {} );
+	const items = list?.items;
+
+	const work = async ( job ) => {
+		setBusy( true );
+		setError( '' );
+		try {
+			return await job();
+		} catch ( failure ) {
+			setError( failure.message || __( 'That did not work. Try again.', TD ) );
+			return null;
+		} finally {
+			setBusy( false );
+		}
+	};
+	const load = ( offset = 0 ) => work( async () => {
+		const next = await api( `/admin/sales/prospects?offset=${ offset }` );
+		setList( ( had ) => ( offset && had ? { ...next, items: [ ...had.items, ...next.items.filter( ( one ) => ! had.items.some( ( old ) => old.ref === one.ref ) ) ] } : next ) );
+		return next;
+	} );
+	const choose = () => work( async () => {
+		setSetup( await api( '/admin/sales/prospects/settings' ) );
+		setChoosing( true );
+	} );
+	useEffect( () => {
+		load().then( ( next ) => [ 'not_set_up', 'no_area' ].includes( next?.state ) && choose() );
+	}, [] );
+	useEffect( () => {
+		onPlaces( ( items || [] ).map( ( one ) => ( { ref: one.ref, name: one.name, note: one.reasons[ 0 ], lat: one.lat, lng: one.lng } ) ) );
+	}, [ items ] );
+	useEffect( () => {
+		rows.current[ chosen ]?.scrollIntoView( { block: 'center' } );
+		rows.current[ chosen ]?.focus( { preventScroll: true } );
+	}, [ chosen ] );
+
+	const save = ( draft, back ) => work( async () => {
+		if ( back ) {
+			await api( '/admin/sales/prospects', 'PUT', { status: 'back', item: { ref: back.ref } } );
+			setSetup( await api( '/admin/sales/prospects/settings' ) );
+		} else {
+			setSetup( await api( '/admin/sales/prospects/settings', 'POST', draft ) );
+			setChoosing( false );
+			setDone( null );
+		}
+		setList( await api( '/admin/sales/prospects' ) );
+	} );
+	const mark = ( item, status ) => work( async () => {
+		await api( '/admin/sales/prospects', 'PUT', { status, item } );
+		setList( ( had ) => ( { ...had, items: had.items.filter( ( one ) => one.ref !== item.ref ) } ) );
+		setDone( { item, status } );
+	} );
+	const undo = () => work( async () => {
+		await api( '/admin/sales/prospects', 'PUT', { status: 'back', item: { ref: done.item.ref } } );
+		setList( ( had ) => ( { ...had, items: [ done.item, ...had.items ] } ) );
+		setDone( null );
+	} );
+	const strength = ( score ) => ( score >= 70 ? __( 'Strong', TD ) : score >= 40 ? __( 'Good', TD ) : __( 'Possible', TD ) );
+
+	if ( choosing && setup ) {
+		return (
+			<>
+				{ error && <Notice status="error" onRemove={ () => setError( '' ) }>{ error }</Notice> }
+				<ProspectChoices key={ setup.set_aside.length } setup={ setup } hasTerritories={ hasTerritories } busy={ busy } onSave={ save } onCancel={ list?.state === 'ok' || list?.state === 'error' ? () => setChoosing( false ) : null } />
+			</>
+		);
+	}
+	return (
+		<div className="ace-sales__prospects">
+			<div className="ace-sales__actions">
+				<h3>{ __( 'Businesses to contact', TD ) }</h3>
+				<Button variant="secondary" disabled={ busy } onClick={ choose }>{ __( 'Change what to look for', TD ) }</Button>
+			</div>
+			{ error && <Notice status="error" onRemove={ () => setError( '' ) }>{ error }</Notice> }
+			{ list?.state === 'error' && <Notice status="warning" isDismissible={ false }>{ list.message }</Notice> }
+			{ done && (
+				<p role="status">
+					{ sprintf( done.status === 'lead' ? /* translators: %s: business name */ __( '%s is now in Leads.', TD ) : /* translators: %s: business name */ __( '%s has been set aside.', TD ), done.item.name ) }{ ' ' }
+					{ done.status === 'dismissed' && <Button variant="link" disabled={ busy } onClick={ undo }>{ __( 'Undo', TD ) }</Button> }
+				</p>
+			) }
+			{ ! list && ! error && <Spinner /> }
+			{ list?.state === 'ok' && ! items.length && ! list.more && <p>{ __( 'Nothing matches. Try more reasons, a longer time or a wider area.', TD ) }</p> }
+			{ items?.length > 0 && <p className="ace-sales__hint">{ __( 'These businesses have not been in touch. Check your phone and email marketing rules before contacting them.', TD ) }</p> }
+			<ul className="ace-sales__prospectlist">
+				{ ( items || [] ).map( ( item ) => (
+					<li key={ item.ref } ref={ ( node ) => ( rows.current[ item.ref ] = node ) } tabIndex={ -1 } className={ chosen === item.ref ? 'is-chosen' : '' }>
+						<strong>{ item.name }</strong> <span className="ace-sales__badge">{ strength( item.score ) }</span>
+						{ item.known && <span className="ace-sales__badge">{ item.known === 'lead' ? __( 'Same name as a lead', TD ) : __( 'Same name as a visitor', TD ) }</span> }
+						<span className="ace-sales__hint">{ [ item.type, item.address, item.postcode ].filter( Boolean ).join( ' · ' ) }</span>
+						<ul className="ace-sales__facts">{ item.reasons.map( ( reason ) => <li key={ reason }>{ reason }</li> ) }</ul>
+						<div className="ace-sales__actions">
+							<Button variant="primary" disabled={ busy } onClick={ () => mark( item, 'lead' ) }>{ __( 'Add to leads', TD ) }</Button>
+							<Button variant="secondary" disabled={ busy } onClick={ () => mark( item, 'dismissed' ) }>{ __( 'Set aside', TD ) }</Button>
+							{ item.url && <Button variant="link" href={ item.url } target="_blank" rel="noreferrer noopener" aria-label={ sprintf( /* translators: %s: business name */ __( 'Read the notice from %s (opens in a new tab)', TD ), item.name ) }>{ __( 'Read the notice', TD ) }</Button> }
+							<Button variant="link" href={ `https://www.google.com/search?q=${ encodeURIComponent( `${ item.name } ${ item.postcode }` ) }` } target="_blank" rel="noreferrer noopener" aria-label={ sprintf( /* translators: %s: business name */ __( 'Search the web for %s (opens in a new tab)', TD ), item.name ) }>{ __( 'Search the web', TD ) }</Button>
+						</div>
+					</li>
+				) ) }
+			</ul>
+			{ list?.more && <Button variant="secondary" isBusy={ busy } disabled={ busy } onClick={ () => load( list.next ) }>{ __( 'Show more', TD ) }</Button> }
+			{ list?.credits?.length > 0 && <p className="ace-sales__hint">{ list.credits.join( ' ' ) }</p> }
 		</div>
 	);
 }
@@ -813,7 +1034,7 @@ export default function SalesView( { active } ) {
 	const [ error, setError ] = useState( '' );
 	const [ notice, setNotice ] = useState( '' );
 	const [ busy, setBusy ] = useState( false );
-	const [ tab, setTab ] = useState( [ 'leads', 'report' ].includes( config.tab ) ? config.tab : 'territories' );
+	const [ tab, setTab ] = useState( [ 'leads', 'report', 'prospects' ].includes( config.tab ) ? config.tab : 'territories' );
 	const [ territory, setTerritory ] = useState( null );
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
@@ -821,6 +1042,8 @@ export default function SalesView( { active } ) {
 	const [ openLeads, setOpenLeads ] = useState( [] );
 	const [ leadKinds, setLeadKinds ] = useState( [ 'hot', 'warm' ] );
 	const [ unplaced, setUnplaced ] = useState( '' );
+	const [ places, setPlaces ] = useState( NO_PLACES );
+	const [ place, setPlace ] = useState( '' );
 	const [ saved, setSaved ] = useState( 0 );
 	useEffect( () => {
 		const timer = saved ? setTimeout( () => setSaved( 0 ), 2500 ) : 0;
@@ -835,7 +1058,10 @@ export default function SalesView( { active } ) {
 			const next = await work();
 			if ( next?.people ) {
 				setData( next );
-				setSaved( Date.now() );
+				// The first load is not a save.
+				if ( data ) {
+					setSaved( Date.now() );
+				}
 			}
 			return next;
 		} catch ( failure ) {
@@ -1034,7 +1260,7 @@ export default function SalesView( { active } ) {
 									{ territories.some( ( item ) => shownProducts.some( ( slug ) => ! repFor( item, people, slug ) ) ) && <li><span className="ace-sales__swatch is-hatched" />{ __( 'Red hatching: no rep for a ticked product', TD ) }</li> }
 								</ul>
 							</div>
-							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } products={ shownProducts } groups={ groups } selectedId={ territory?.id || 0 } onPick={ pickDistrict } leads={ mapLeads } leadKinds={ leadKinds } onUnplaced={ setUnplaced } />
+							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } products={ shownProducts } groups={ groups } selectedId={ territory?.id || 0 } onPick={ pickDistrict } leads={ mapLeads } leadKinds={ leadKinds } onUnplaced={ setUnplaced } places={ tab === 'prospects' ? places : NO_PLACES } onPlace={ setPlace } />
 						</>
 					) : (
 						<div className="ace-sales__empty">
@@ -1086,10 +1312,12 @@ export default function SalesView( { active } ) {
 							next.scrollIntoView( { block: 'nearest', inline: 'nearest' } );
 						} }
 					>
-						{ [ [ 'leads', __( 'Leads', TD ) ], [ 'report', __( 'Report', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'catalogue', __( 'Products and brands', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
+						{ [ [ 'leads', __( 'Leads', TD ) ], ...( data.prospects ? [ [ 'prospects', __( 'Prospects', TD ) ] ] : [] ), [ 'report', __( 'Report', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'catalogue', __( 'Products and brands', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
 							<button key={ key } type="button" role="tab" id={ `ace-sales-tab-${ key }` } aria-selected={ tab === key } tabIndex={ tab === key ? 0 : -1 } className={ tab === key ? 'is-active' : '' } onClick={ () => setTab( key ) }>{ label }</button>
 						) ) }
 					</div>
+
+					{ tab === 'prospects' && data.prospects && <ProspectsPanel hasTerritories={ territories.some( ( item ) => item.enabled && item.prefixes.length ) } chosen={ place } onPlaces={ setPlaces } /> }
 
 					{ tab === 'territories' && ! territory && (
 						<>
