@@ -52,6 +52,7 @@ final class LeadRouter {
 				'remind_warm_hours' => round( max( 0, (float) ( $data['remind_warm_hours'] ?? LeadClassifier::DEFAULTS['remind_warm_hours'] ) ), 1 ),
 				'escalate_hours'    => round( max( 0, (float) ( $data['escalate_hours'] ?? LeadClassifier::DEFAULTS['escalate_hours'] ) ), 1 ),
 				'remind_weekends'   => empty( $data['remind_weekends'] ) ? 0 : 1,
+				'weekly_report'     => empty( $data['weekly_report'] ) ? 0 : 1,
 			),
 			false
 		);

@@ -9,6 +9,7 @@ namespace ACE\AdaptiveCustomerEngagement\REST;
 
 use ACE\AdaptiveCustomerEngagement\Database\Schema;
 use ACE\AdaptiveCustomerEngagement\Sales\LeadRouter;
+use ACE\AdaptiveCustomerEngagement\Sales\Report;
 use ACE\AdaptiveCustomerEngagement\Sales\SalesRepository;
 use ACE\AdaptiveCustomerEngagement\Sales\Webhooks;
 use ACE\AdaptiveCustomerEngagement\Security\Capabilities;
@@ -60,6 +61,8 @@ final class SalesController {
 			array( '/salespeople', 'GET', 'api_salespeople' ),
 			array( '/territories', 'GET', 'api_territories' ),
 			array( '/route', 'GET', 'resolve' ),
+			array( '/report', 'GET', 'report' ),
+			array( '/admin/sales/report', 'GET', 'report' ),
 		);
 		foreach ( $routes as $route ) {
 			register_rest_route(
@@ -331,6 +334,10 @@ final class SalesController {
 
 	public function api_territories(): WP_REST_Response {
 		return rest_ensure_response( $this->sales->territories() );
+	}
+
+	public function report( WP_REST_Request $request ): WP_REST_Response {
+		return rest_ensure_response( ( new Report( $this->sales ) )->build( absint( $request['days'] ) ?: 30, '' === (string) $request['person'] ? null : absint( $request['person'] ) ) );
 	}
 
 	private function webhook_payload(): array {

@@ -284,7 +284,7 @@ final class RepWorkspace {
 		};
 		$away     = 'away' === $person['status'];
 		?>
-		<div class="wrap">
+		<div class="wrap ace-rep">
 			<h1><?php echo esc_html( sprintf( /* translators: %s: salesperson's name */ __( 'Leads for %s', 'adaptive-customer-engagement' ), $person['name'] ) ); ?></h1>
 
 			<div id="ace-rep-map" style="margin:12px 0 4px"></div>
@@ -314,6 +314,16 @@ final class RepWorkspace {
 				<?php endif; ?>
 			</form>
 
+			<?php $figures = ( new Report( $this->sales ) )->build( 30, (int) $person['id'] )['total']; ?>
+			<p class="ace-rep-figures">
+				<span><?php esc_html_e( 'Your last 30 days:', 'adaptive-customer-engagement' ); ?></span>
+				<span><strong><?php echo (int) $figures['leads']; ?></strong> <?php echo esc_html( _n( 'lead', 'leads', (int) $figures['leads'], 'adaptive-customer-engagement' ) ); ?></span>
+				<span><strong><?php echo (int) $figures['won']; ?></strong> <?php esc_html_e( 'won', 'adaptive-customer-engagement' ); ?></span>
+				<span><strong><?php echo (int) $figures['lost']; ?></strong> <?php esc_html_e( 'lost', 'adaptive-customer-engagement' ); ?></span>
+				<span><strong><?php echo (int) $figures['waiting']; ?></strong> <?php esc_html_e( 'waiting', 'adaptive-customer-engagement' ); ?></span>
+				<?php if ( null !== $figures['reply_hours'] ) : ?><span><strong><?php echo esc_html( $figures['reply_hours'] ); ?></strong> <?php esc_html_e( 'hours to reply, on average', 'adaptive-customer-engagement' ); ?></span><?php endif; ?>
+			</p>
+
 			<h2><?php echo esc_html( sprintf( /* translators: %d: number of leads */ __( 'Your open leads (%d)', 'adaptive-customer-engagement' ), count( $mine ) ) ); ?></h2>
 			<?php if ( ! $mine ) : ?>
 				<p><?php esc_html_e( 'Nothing waiting for you.', 'adaptive-customer-engagement' ); ?></p>
@@ -323,7 +333,7 @@ final class RepWorkspace {
 					<tbody>
 					<?php foreach ( $mine as $row ) : ?>
 						<tr>
-							<td><?php echo esc_html( $when( $row['created_at'] ) ); ?><br /><strong><?php echo esc_html( 'hot' === $row['kind'] ? __( 'Hot', 'adaptive-customer-engagement' ) : __( 'Warm', 'adaptive-customer-engagement' ) ); ?></strong><?php echo 'contacted' === $row['status'] ? ' · ' . esc_html__( 'contacted', 'adaptive-customer-engagement' ) : ''; ?></td>
+							<td><?php echo esc_html( $when( $row['created_at'] ) ); ?><br /><strong><?php echo esc_html( 'hot' === $row['kind'] ? __( 'Hot', 'adaptive-customer-engagement' ) : __( 'Warm', 'adaptive-customer-engagement' ) ); ?></strong><?php echo 'new' === $row['status'] && ! empty( $row['reminded_at'] ) ? ' · <strong style="color:#d63638">' . esc_html__( 'overdue', 'adaptive-customer-engagement' ) . '</strong>' : ''; ?><?php echo 'contacted' === $row['status'] ? ' · ' . esc_html__( 'contacted', 'adaptive-customer-engagement' ) : ''; ?></td>
 							<td><strong><?php echo esc_html( $row['contact_company'] ?: $row['contact_name'] ?: __( 'Unknown', 'adaptive-customer-engagement' ) ); ?></strong><br /><?php echo esc_html( $row['contact_name'] ); ?>
 								<?php if ( $row['contact_email'] ) : ?><br /><a href="mailto:<?php echo esc_attr( $row['contact_email'] ); ?>"><?php echo esc_html( $row['contact_email'] ); ?></a><?php endif; ?>
 								<?php if ( $row['contact_phone'] ) : ?><br /><a href="tel:<?php echo esc_attr( $row['contact_phone'] ); ?>"><?php echo esc_html( $row['contact_phone'] ); ?></a><?php endif; ?></td>

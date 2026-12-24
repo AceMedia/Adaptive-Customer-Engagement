@@ -136,6 +136,7 @@ final class Plugin {
 		( new \ACE\AdaptiveCustomerEngagement\Sales\LeadRouter() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Webhooks() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Reminders() )->register();
+		( new \ACE\AdaptiveCustomerEngagement\Sales\Report() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\RepWorkspace() )->register();
 		add_action( 'admin_post_ace_export_sessions', array( $admin, 'export_sessions' ) );
 		add_action( 'admin_post_ace_export_companies', array( $admin, 'export_companies' ) );

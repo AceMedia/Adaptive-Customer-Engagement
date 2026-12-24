@@ -24,6 +24,7 @@ final class LeadClassifier {
 		'remind_warm_hours' => 48,
 		'escalate_hours'    => 24,
 		'remind_weekends'   => 0,
+		'weekly_report'     => 0,
 	);
 
 	private const PUBLIC_BODY_TYPES = array( 'government', 'education' );

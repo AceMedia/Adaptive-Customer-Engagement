@@ -36,6 +36,15 @@ This first release includes:
 
 This release is already geared around live first-party tracking, WooCommerce interest reporting, and Amazon Connect operations. Broader CRM export workflows, deeper outbound automation, and fuller order-level revenue attribution remain later phases.
 
+= Sales territories and leads =
+
+* Draw sales areas by postcode on a map and say who covers each one, by product type and brand. Product types and brands are your own; nothing is built in for one trade.
+* Enquiries, large orders and repeat visits become hot or warm leads, routed to the salesperson who covers that postcode and product.
+* A leads inbox with search, filters, notes and won or lost outcomes. Salespeople get their own screen and map, limited to their leads and areas, that works on a phone.
+* Reminders when a lead has had no reply, then a note to the manager. A salesperson who is away can name a colleague to cover.
+* A report of leads, reply times and outcomes by salesperson and area, with an optional weekly email.
+* An open API, signed webhooks and CSV download for sending leads to other systems. See `docs/API.md`.
+
 == Installation ==
 
 1. Upload the plugin to the `/wp-content/plugins/` directory, or install it from source.
@@ -60,7 +69,18 @@ Yes. The frontend website assistant is now plugin-managed and uses the saved Ope
 
 Yes. It tracks product and category interest and surfaces repeat-interest reporting across products, categories, sessions, and companies.
 
+= Can it send leads to my CRM? =
+
+Yes. Set an address under Sales territories, Leads, Lead settings and each new lead and each change is posted there as signed JSON. Other systems can also read and add leads through the API with a WordPress application password. Nothing is sent anywhere until you set an address.
+
 == Changelog ==
+
+= Unreleased =
+* Leads inbox with search, filters, notes and won or lost outcomes.
+* Open leads API, signed webhooks with retries, and CSV download.
+* Reminders for unanswered leads with escalation to the manager, and holiday cover.
+* Report by salesperson and area, with an optional weekly email.
+* Overdue leads and salespeople who are away are marked on the map. The salesperson's screen works on a phone.
 
 = 0.1.8 =
 * Fix the due follow-up chat count, which compared the follow-up date with an empty string and made MySQL log "Incorrect DATETIME value". Counts are unchanged; a regression test now checks that no SQL compares a date column with an empty string.

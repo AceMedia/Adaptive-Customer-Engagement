@@ -226,8 +226,8 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 			instance.addLayer( { id: 'lead-dots', type: 'circle', source: 'leads', paint: {
 				'circle-radius': [ 'interpolate', [ 'linear' ], [ 'get', 'count' ], 1, 7, 5, 12, 20, 18 ],
 				'circle-color': [ 'case', [ '==', [ 'get', 'kind' ], 'hot' ], '#e03131', '#f08c00' ],
-				'circle-stroke-color': '#ffffff',
-				'circle-stroke-width': 2.5,
+				'circle-stroke-color': [ 'case', [ '>', [ 'get', 'overdue' ], 0 ], '#1d2327', '#ffffff' ],
+				'circle-stroke-width': [ 'case', [ '>', [ 'get', 'overdue' ], 0 ], 4, 2.5 ],
 			} } );
 			const leadPopup = ( event ) => {
 				const props = event.features[ 0 ].properties;
@@ -357,8 +357,9 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 			geometry: { type: 'Point', coordinates: centres.current[ district ] },
 			properties: {
 				count: list.length,
+				overdue: list.filter( ( lead ) => lead.overdue ).length,
 				kind: list.some( ( lead ) => lead.kind === 'hot' ) ? 'hot' : 'warm',
-				html: `<strong>${ escapeHtml( district ) }</strong>` + list.slice( 0, 6 ).map( ( lead ) => `<br><span style="color:${ lead.kind === 'hot' ? '#e03131' : '#b36b00' }">●</span> ${ escapeHtml( lead.title ) }${ lead.sub ? `<br><small>${ escapeHtml( lead.sub ) }</small>` : '' }` ).join( '' ) + ( list.length > 6 ? `<br>+${ list.length - 6 }` : '' ),
+				html: `<strong>${ escapeHtml( district ) }</strong>` + list.slice( 0, 6 ).map( ( lead ) => `<br><span style="color:${ lead.kind === 'hot' ? '#e03131' : '#b36b00' }">●</span> ${ escapeHtml( lead.title ) }${ lead.overdue ? ` <strong>(${ escapeHtml( __( 'overdue', TD ) ) })</strong>` : '' }${ lead.sub ? `<br><small>${ escapeHtml( lead.sub ) }</small>` : '' }` ).join( '' ) + ( list.length > 6 ? `<br>+${ list.length - 6 }` : '' ),
 			},
 		} ) );
 		map.current.getSource( 'leads' ).setData( { type: 'FeatureCollection', features: points } );
@@ -427,6 +428,58 @@ const csvCell = ( value ) => {
 	const text = String( value ?? '' );
 	return `"${ ( /^[=+\-@]/.test( text ) ? `'${ text }` : text ).replace( /"/g, '""' ) }"`;
 };
+
+function ReportPanel() {
+	const [ days, setDays ] = useState( 30 );
+	const [ report, setReport ] = useState( null );
+	const [ failed, setFailed ] = useState( '' );
+	useEffect( () => {
+		setReport( null );
+		api( `/admin/sales/report?days=${ days }` ).then( setReport ).catch( ( failure ) => setFailed( failure.message || __( 'The report could not be loaded.', TD ) ) );
+	}, [ days ] );
+	const money = ( value ) => Number( value ).toLocaleString( undefined, { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 } );
+	const table = ( title, first, rows ) => (
+		<>
+			<h3>{ title }</h3>
+			<div className="ace-sales__tablewrap">
+				<table className="ace-sales__report">
+					<thead><tr><th>{ first }</th><th>{ __( 'Leads', TD ) }</th><th>{ __( 'Hot', TD ) }</th><th>{ __( 'Replied', TD ) }</th><th title={ __( 'Average hours from the lead arriving to it being marked contacted, won or lost', TD ) }>{ __( 'Reply time', TD ) }</th><th>{ __( 'Won', TD ) }</th><th>{ __( 'Lost', TD ) }</th><th>{ __( 'Waiting', TD ) }</th><th>{ __( 'Won value', TD ) }</th></tr></thead>
+					<tbody>
+						{ rows.map( ( row ) => (
+							<tr key={ row.id }>
+								<th scope="row">{ row.name }</th><td>{ row.leads }</td><td>{ row.hot }</td><td>{ row.replied }</td>
+								<td>{ row.reply_hours === null ? '–' : sprintf( /* translators: %s: hours */ __( '%s h', TD ), row.reply_hours ) }</td>
+								<td>{ row.won }</td><td>{ row.lost }</td>
+								<td>{ row.waiting }{ row.overdue > 0 && <span className="ace-sales__badge is-overdue">{ sprintf( /* translators: %d: overdue leads */ __( '%d overdue', TD ), row.overdue ) }</span> }</td>
+								<td>{ row.won_value > 0 ? money( row.won_value ) : '–' }</td>
+							</tr>
+						) ) }
+					</tbody>
+				</table>
+			</div>
+		</>
+	);
+	return (
+		<div className="ace-sales__form">
+			<SelectControl __nextHasNoMarginBottom label={ __( 'Leads received in', TD ) } value={ days } options={ [ { value: 7, label: __( 'The last 7 days', TD ) }, { value: 30, label: __( 'The last 30 days', TD ) }, { value: 90, label: __( 'The last 90 days', TD ) }, { value: 365, label: __( 'The last year', TD ) } ] } onChange={ ( value ) => setDays( Number( value ) ) } />
+			{ failed && <Notice status="error" isDismissible={ false }>{ failed }</Notice> }
+			{ ! report && ! failed && <Spinner /> }
+			{ report && (
+				<>
+					<div className="ace-sales__stats">
+						{ [ [ __( 'Leads', TD ), report.total.leads, report.previous.leads ], [ __( 'Won', TD ), report.total.won, report.previous.won ], [ __( 'Lost', TD ), report.total.lost, report.previous.lost ], [ __( 'Still waiting', TD ), report.total.waiting, null ], [ __( 'Reply time', TD ), report.total.reply_hours === null ? '–' : `${ report.total.reply_hours } h`, report.previous.reply_hours === null ? null : `${ report.previous.reply_hours } h` ], [ __( 'Won value', TD ), money( report.total.won_value ), money( report.previous.won_value ) ] ].map( ( [ label, value, before ] ) => (
+							<div key={ label }><span>{ label }</span><strong>{ value }</strong>{ before !== null && <small>{ sprintf( /* translators: %s: the figure for the period before */ __( 'before: %s', TD ), before ) }</small> }</div>
+						) ) }
+					</div>
+					{ ! report.total.leads && <p>{ __( 'No leads in this period.', TD ) }</p> }
+					{ report.total.leads > 0 && table( __( 'By salesperson', TD ), __( 'Salesperson', TD ), report.people ) }
+					{ report.total.leads > 0 && table( __( 'By area', TD ), __( 'Area', TD ), report.areas ) }
+					<p className="ace-sales__hint">{ __( '“Before” is the same length of time immediately before this period. The weekly email to the manager is switched on under Leads, Lead settings.', TD ) }</p>
+				</>
+			) }
+		</div>
+	);
+}
 
 function LeadsPanel( { people, groups, brands, territories = [], defaults, webhook, onSaveDefaults, busy } ) {
 	const [ hook, setHook ] = useState( webhook || { url: '', secret: '', log: [] } );
@@ -562,6 +615,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 					<TextControl __nextHasNoMarginBottom type="number" min="0" step="0.5" label={ __( 'Remind the salesperson about a hot lead after this many hours', TD ) } value={ form.remind_hot_hours } onChange={ ( value ) => setForm( { ...form, remind_hot_hours: Number( value ) } ) } />
 					<TextControl __nextHasNoMarginBottom type="number" min="0" step="0.5" label={ __( 'Remind them about a warm lead after this many hours', TD ) } value={ form.remind_warm_hours } onChange={ ( value ) => setForm( { ...form, remind_warm_hours: Number( value ) } ) } />
 					<TextControl __nextHasNoMarginBottom type="number" min="0" step="0.5" label={ __( 'Then tell the manager after this many more hours', TD ) } help={ __( 'Goes to the address for leads nobody covers.', TD ) } value={ form.escalate_hours } onChange={ ( value ) => setForm( { ...form, escalate_hours: Number( value ) } ) } />
+					<ToggleControl __nextHasNoMarginBottom label={ __( 'Email the manager a report every Monday morning', TD ) } help={ __( 'Goes to the address for leads nobody covers.', TD ) } checked={ !! Number( form.weekly_report ) } onChange={ ( on ) => setForm( { ...form, weekly_report: on ? 1 : 0 } ) } />
 					<ToggleControl __nextHasNoMarginBottom label={ __( 'Send reminders at weekends too', TD ) } checked={ !! Number( form.remind_weekends ) } onChange={ ( on ) => setForm( { ...form, remind_weekends: on ? 1 : 0 } ) } />
 					<Button variant="primary" disabled={ busy } onClick={ () => onSaveDefaults( form ) }>{ __( 'Save lead settings', TD ) }</Button>
 					<h3>{ __( 'Send leads to another system', TD ) }</h3>
@@ -589,7 +643,7 @@ export default function SalesView( { active } ) {
 	const [ error, setError ] = useState( '' );
 	const [ notice, setNotice ] = useState( '' );
 	const [ busy, setBusy ] = useState( false );
-	const [ tab, setTab ] = useState( config.tab === 'leads' ? 'leads' : 'territories' );
+	const [ tab, setTab ] = useState( [ 'leads', 'report' ].includes( config.tab ) ? config.tab : 'territories' );
 	const [ territory, setTerritory ] = useState( null );
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
@@ -737,6 +791,7 @@ export default function SalesView( { active } ) {
 	}, [ active, tab ] );
 	const mapLeads = useMemo( () => openLeads.map( ( lead ) => ( {
 		kind: lead.kind,
+		overdue: lead.status === 'new' && !! lead.reminded_at,
 		postcode: lead.postcode,
 		title: lead.contact_company || lead.contact_name || __( 'Unknown', TD ),
 		sub: [ groups[ lead.product_group ], people.find( ( one ) => one.id === Number( lead.person_id ) )?.name || __( 'No one yet', TD ) ].filter( Boolean ).join( ' · ' ),
@@ -798,11 +853,12 @@ export default function SalesView( { active } ) {
 										value={ leadKinds }
 										onChange={ setLeadKinds }
 									/>
+									{ openLeads.some( ( lead ) => lead.status === 'new' && lead.reminded_at ) && <em className="ace-sales__unplaced">{ __( 'Dark ring: a lead is overdue for a reply', TD ) }</em> }
 									{ !! unplaced && <em className="ace-sales__unplaced">{ sprintf( /* translators: %s: postcode districts */ __( 'Not on the map (no outline for the district): %s', TD ), unplaced ) }</em> }
 								</div>
 								<ul>
 									{ people.filter( ( person ) => territories.some( ( item ) => item.enabled && shownProducts.some( ( slug ) => repFor( item, people, slug )?.id === person.id ) ) ).map( ( person ) => (
-										<li key={ person.id }><span className="ace-sales__swatch" style={ { background: repColour( person, people ) } } />{ person.name }</li>
+										<li key={ person.id }><span className="ace-sales__swatch" style={ { background: repColour( person, people ) } } />{ person.name }{ person.status === 'away' && <em> · { people.some( ( one ) => one.id === Number( person.settings?.cover_id ) ) ? sprintf( /* translators: %s: a salesperson's name */ __( 'away, covered by %s', TD ), people.find( ( one ) => one.id === Number( person.settings.cover_id ) ).name ) : __( 'away', TD ) }</em> }</li>
 									) ) }
 									{ shownProducts.length > 1 && <li><span className="ace-sales__swatch is-striped" />{ __( 'Stripes: different reps for the ticked products', TD ) }</li> }
 									{ territories.some( ( item ) => shownProducts.some( ( slug ) => ! repFor( item, people, slug ) ) ) && <li><span className="ace-sales__swatch is-hatched" />{ __( 'Red hatching: no rep for a ticked product', TD ) }</li> }
@@ -843,7 +899,7 @@ export default function SalesView( { active } ) {
 				<div className="ace-sales__panel">
 					{ !! saved && <span className="ace-sales__saved" role="status">{ __( 'Saved', TD ) }</span> }
 					<div className="ace-sales__tabs" role="tablist">
-						{ [ [ 'leads', __( 'Leads', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'catalogue', __( 'Products and brands', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
+						{ [ [ 'leads', __( 'Leads', TD ) ], [ 'report', __( 'Report', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'catalogue', __( 'Products and brands', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
 							<button key={ key } type="button" role="tab" aria-selected={ tab === key } className={ tab === key ? 'is-active' : '' } onClick={ () => setTab( key ) }>{ label }</button>
 						) ) }
 					</div>
@@ -1029,6 +1085,8 @@ export default function SalesView( { active } ) {
 					{ tab === 'leads' && (
 						<LeadsPanel people={ people } groups={ groups } brands={ brands } territories={ territories } webhook={ data.webhook } defaults={ data.lead_defaults } busy={ busy } onSaveDefaults={ ( form ) => run( () => api( '/admin/sales/defaults', 'POST', form ) ) } />
 					) }
+
+					{ tab === 'report' && <ReportPanel /> }
 
 					{ tab === 'catalogue' && (
 						<CataloguePanel key={ JSON.stringify( data.catalogue ) } catalogue={ data.catalogue } shopBrands={ data.shop_brands || [] } busy={ busy } onSave={ ( form ) => run( () => api( '/admin/sales/catalogue', 'POST', form ) ) } />
