@@ -69,7 +69,7 @@ final class Admin {
 	}
 	/** Polled by the sign-in screen until the device code is approved; the service saves the record itself. */
 	public static function ajax_codex_status() {
-		$network = ! empty( $_GET['network'] );
+		$network = isset( $_GET['network'] ) && is_string( $_GET['network'] ) && 1 === absint( wp_unslash( $_GET['network'] ) );
 		check_ajax_referer( 'acemedia-ai-codex-status-' . ( $network ? 'network' : 'site' ) );
 		if ( ! current_user_can( $network ? 'manage_network_options' : 'manage_options' ) ) { wp_send_json_error( array( 'message' => 'Forbidden' ), 403 ); }
 		$service = $network ? new Service( true ) : acemedia_ai_connection_service();
@@ -121,14 +121,21 @@ final class Admin {
 			$features = isset( $_POST['features'] ) && is_array( $_POST['features'] ) ? array_values( array_filter( map_deep( wp_unslash( $_POST['features'] ), 'sanitize_key' ), 'is_string' ) ) : array();
 			$intent = isset( $_POST['intent'] ) && is_string( $_POST['intent'] ) ? sanitize_key( wp_unslash( $_POST['intent'] ) ) : 'settings';
 			if ( 'import' === $intent ) {
-				$file = $_FILES['credential_file'] ?? array();
-				$valid = is_string( $file['tmp_name'] ?? null ) && UPLOAD_ERR_OK === ( $file['error'] ?? -1 ) && (int) ( $file['size'] ?? 0 ) < 131072 && is_uploaded_file( $file['tmp_name'] ) && ! empty( $_POST['authorise_scope'] );
-				$tokens = $valid ? json_decode( file_get_contents( $file['tmp_name'] ), true ) : null;
-				$result = is_array( $tokens ) ? $service->import_subscription( $tokens, $network ) : new \WP_Error( 'acemedia_ai_import_invalid', 'Choose the protected credential file and confirm the intended scope.' );
+				// The upload is read once, as JSON, and never moved or kept. Each part of the upload entry is read and validated on its own;
+				// Service::clean_import() then keeps only the known credential fields and drops everything else in the file.
+				$tmp = isset( $_FILES['credential_file']['tmp_name'] ) && is_string( $_FILES['credential_file']['tmp_name'] ) ? $_FILES['credential_file']['tmp_name'] : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- a server path that must not be altered; only accepted when is_uploaded_file() confirms it below.
+				$name = isset( $_FILES['credential_file']['name'] ) && is_string( $_FILES['credential_file']['name'] ) ? sanitize_file_name( wp_unslash( $_FILES['credential_file']['name'] ) ) : '';
+				$error = isset( $_FILES['credential_file']['error'] ) && is_numeric( $_FILES['credential_file']['error'] ) ? absint( $_FILES['credential_file']['error'] ) : -1;
+				$size = isset( $_FILES['credential_file']['size'] ) && is_numeric( $_FILES['credential_file']['size'] ) ? absint( $_FILES['credential_file']['size'] ) : 0;
+				$authorised = isset( $_POST['authorise_scope'] ) && is_string( $_POST['authorise_scope'] ) && '1' === sanitize_key( wp_unslash( $_POST['authorise_scope'] ) );
+				$valid = $authorised && '' !== $tmp && '' !== $name && UPLOAD_ERR_OK === $error && $size > 0 && $size < 131072 && is_uploaded_file( $tmp );
+				$decoded = $valid ? json_decode( (string) file_get_contents( $tmp ), true ) : null;
+				$tokens = is_array( $decoded ) ? Service::clean_import( $decoded ) : new \WP_Error( 'acemedia_ai_import_invalid', 'Choose the protected credential file and confirm the intended scope.' );
+				$result = is_wp_error( $tokens ) ? $tokens : $service->import_subscription( $tokens, $network );
 			} elseif ( 'disconnect' === $intent ) {
 				$result = $service->disconnect_subscription( $network );
 			} elseif ( 'codex_login' === $intent ) {
-				$result = empty( $_POST['authorise_scope'] ) ? new \WP_Error( 'acemedia_ai_scope_required', 'Confirm the scope this ChatGPT account should power.' ) : $service->codex_login_start( $network );
+				$result = ! ( isset( $_POST['authorise_scope'] ) && is_string( $_POST['authorise_scope'] ) && '1' === sanitize_key( wp_unslash( $_POST['authorise_scope'] ) ) ) ? new \WP_Error( 'acemedia_ai_scope_required', 'Confirm the scope this ChatGPT account should power.' ) : $service->codex_login_start( $network );
 				if ( ! is_wp_error( $result ) ) { $result = ! empty( $result['connected'] ) ? true : ( ! empty( $result['code'] ) ? 'Enter the code below to finish signing in.' : ( $result['error'] ?: 'Codex is still requesting a code. Refresh in a moment.' ) ); }
 			} elseif ( 'codex_cancel' === $intent ) {
 				$result = $service->codex_login_cancel( $network ); $result = is_wp_error( $result ) ? $result : 'Sign-in cancelled.';
@@ -163,7 +170,7 @@ final class Admin {
 		// otherwise the form keeps its own Save button.
 		$savebar = (bool) apply_filters( 'acemedia_ai_connection_savebar', false, $network );
 		?>
-		<form method="post"<?php echo $savebar ? ' data-ace-savebar="admin-post" data-ace-savebar-autosave="0" data-ace-savebar-reload="1"' : ''; ?>>
+		<?php if ( $savebar ) { ?><form method="post" data-ace-savebar="admin-post" data-ace-savebar-autosave="0" data-ace-savebar-reload="1"><?php } else { ?><form method="post"><?php } ?>
 		<?php wp_nonce_field( 'acemedia-ai-connection-' . ( $network ? 'network' : 'site' ) ); ?>
 		<p><label for="ace-ai-mode">Connection</label><br><select id="ace-ai-mode" name="connection_mode">
 		<?php if ( is_multisite() && ! $network ) { ?><option value="inherit" <?php selected( $mode, 'inherit' ); ?>>Use the network connection</option><?php } ?>

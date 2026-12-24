@@ -54,6 +54,24 @@ check(is_wp_error(Session::access($load,$cas,$lock,$unlock,$failed,1000)) && $st
 $wrong=static function(){return array('access_token'=>'new','refresh_token'=>'rotated','expires_in'=>3600,'token_type'=>'Bearer','scope'=>'openid');};
 check(is_wp_error(Session::access($load,$cas,$lock,$unlock,$wrong,1000)),'Missing plan grant after refresh cannot infer');
 check(!$locked,'Failed grant releases lock');
+if ( ! function_exists( 'sanitize_text_field' ) ) { function sanitize_text_field( $s ) { return trim( preg_replace( '/[\r\n\t ]+/', ' ', strip_tags( (string) $s ) ) ); } }
+if ( ! function_exists( 'absint' ) ) { function absint( $v ) { return abs( (int) $v ); } }
+// The credential import keeps only known fields: descriptive ones sanitised, tokens byte for byte.
+use AceMedia\SharedAI\V1\Service;
+$file = array( 'id_token' => 'a.b-c_d', 'access_token' => 'at+/=~.x', 'refresh_token' => 'rt_1', 'client_id' => 'client', 'validated_nonce' => 'n1', 'subject' => 'user', 'token_type' => 'Bearer', 'ext_agent_host_id' => 'host', 'scopes' => array( 'chatgpt.tokens.use.direct', 'x', 'chatgpt.tokens.use.direct' ), 'expires_at' => '2000', 'email' => 'a@example.com', 'issuer' => 'x', 'saved_at' => 1, 'extra' => array( '<script>' ) );
+$clean = Service::clean_import( $file );
+check( is_array( $clean ) && array( 'id_token', 'access_token', 'refresh_token', 'client_id', 'validated_nonce', 'subject', 'token_type', 'ext_agent_host_id', 'scopes', 'expires_at' ) === array_keys( $clean ), 'Import keeps only the known credential fields' );
+check( 'at+/=~.x' === $clean['access_token'] && 'a.b-c_d' === $clean['id_token'] && 'rt_1' === $clean['refresh_token'], 'Import keeps tokens byte for byte' );
+check( 2000 === $clean['expires_at'] && array( 'chatgpt.tokens.use.direct', 'x' ) === $clean['scopes'], 'Import keeps each scope once and reads the expiry as a whole number' );
+foreach ( array( 'access_token' => "a b", 'refresh_token' => array( 'x' ), 'id_token' => "a\nb", 'client_id' => '<b>client</b>', 'subject' => '', 'token_type' => 7, 'scopes' => 'chatgpt.tokens.use.direct', 'expires_at' => 'soon' ) as $field => $value ) {
+ $bad = $file; $bad[ $field ] = $value;
+ check( is_wp_error( Service::clean_import( $bad ) ), 'Import rejects a malformed ' . $field );
+}
+check( is_wp_error( Service::clean_import( 'text' ) ), 'Import rejects a file that is not an object' );
+foreach ( array( 'a token ending in a line break' => array( 'access_token', "at\n" ), 'a negative expiry' => array( 'expires_at', -2000 ), 'a fractional expiry' => array( 'expires_at', 2000.5 ), 'an expiry past 2100' => array( 'expires_at', 99999999999 ), 'a scope carrying markup' => array( 'scopes', array( 'chatgpt.tokens.use.direct', '<b>x</b>' ) ), 'a nested scope' => array( 'scopes', array( array( 'chatgpt.tokens.use.direct' ) ) ) ) as $label => $change ) {
+ $bad = $file; $bad[ $change[0] ] = $change[1];
+ check( is_wp_error( Service::clean_import( $bad ) ), 'Import rejects ' . $label );
+}
 echo ($count-$start) . " OAuth, stream and refresh checks passed\n";
 
 if ( file_exists( $randfile ) ) { unlink( $randfile ); }

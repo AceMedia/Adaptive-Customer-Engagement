@@ -335,7 +335,44 @@ final class Service {
 		}
 		return (string) $id;
 	}
+	/**
+	 * Reduce a decoded credential file to the fields this library uses. Anything else in the file is dropped.
+	 * Descriptive fields must already be plain single-line text and are passed through sanitize_text_field();
+	 * the three tokens are opaque secrets, so they are checked for shape and kept byte for byte.
+	 *
+	 * @param mixed $raw Decoded JSON.
+	 * @return array|\WP_Error
+	 */
+	public static function clean_import( $raw ) {
+		$invalid = new \WP_Error( 'acemedia_ai_import_invalid', 'The protected credential file is incomplete.' );
+		if ( ! is_array( $raw ) ) { return $invalid; }
+		$clean = array();
+		foreach ( array( 'id_token', 'access_token', 'refresh_token' ) as $field ) {
+			$value = $raw[ $field ] ?? null;
+			if ( ! is_string( $value ) || 1 !== preg_match( '/\A[\x21-\x7E]{1,16384}\z/', $value ) ) { return $invalid; }
+			$clean[ $field ] = $value;
+		}
+		foreach ( array( 'client_id', 'validated_nonce', 'subject', 'token_type', 'ext_agent_host_id' ) as $field ) {
+			$value = $raw[ $field ] ?? null;
+			if ( ! is_string( $value ) || '' === $value || strlen( $value ) > 512 || sanitize_text_field( $value ) !== $value ) { return $invalid; }
+			$clean[ $field ] = sanitize_text_field( $value );
+		}
+		$expires = $raw['expires_at'] ?? null;
+		// A whole number of seconds, after 1970 and before 2100; nothing is rounded or made positive.
+		if ( ! is_array( $raw['scopes'] ?? null ) || ! ( is_int( $expires ) || ( is_string( $expires ) && ctype_digit( $expires ) && strlen( $expires ) <= 10 ) ) || (int) $expires <= 0 || (int) $expires > 4102444800 ) { return $invalid; }
+		$clean['scopes'] = array();
+		foreach ( $raw['scopes'] as $scope ) {
+			// A scope that sanitising would change is refused rather than rewritten.
+			if ( ! is_string( $scope ) || '' === $scope || strlen( $scope ) > 512 || sanitize_text_field( $scope ) !== $scope ) { return $invalid; }
+			$clean['scopes'][] = sanitize_text_field( $scope );
+		}
+		$clean['scopes'] = array_values( array_unique( $clean['scopes'] ) );
+		$clean['expires_at'] = absint( $expires );
+		return $clean;
+	}
 	public function import_subscription( array $tokens, bool $network = false ) {
+		$tokens = self::clean_import( $tokens );
+		if ( is_wp_error( $tokens ) ) { return $tokens; }
 		if ( ! current_user_can( $network ? 'manage_network_options' : 'manage_options' ) || ( $network && ! is_multisite() ) ) { return new \WP_Error( 'acemedia_ai_forbidden', 'You cannot change this connection.' ); }
 		foreach ( array( 'id_token', 'client_id', 'validated_nonce', 'subject', 'token_type' ) as $field ) { if ( ! is_string( $tokens[$field] ?? null ) || '' === $tokens[$field] ) { return new \WP_Error( 'acemedia_ai_import_invalid', 'The protected credential file is incomplete.' ); } }
 		if ( $this->host_id() !== ( $tokens['ext_agent_host_id'] ?? '' ) || ! is_array( $tokens['scopes'] ?? null ) || ! in_array( 'chatgpt.tokens.use.direct', $tokens['scopes'], true ) || ! is_string( $tokens['access_token'] ?? null ) || ! is_string( $tokens['refresh_token'] ?? null ) || empty( $tokens['access_token'] ) || empty( $tokens['refresh_token'] ) || (int) ( $tokens['expires_at'] ?? 0 ) <= time() || 'bearer' !== strtolower( $tokens['token_type'] ?? '' ) ) { return new \WP_Error( 'acemedia_ai_import_invalid', 'Use a fresh credential file created for this host with ChatGPT plan permission.' ); }
@@ -483,7 +520,9 @@ final class Service {
 		$locks = $wpdb->base_prefix . 'options';
 		$lock = static function () use ( $wpdb, $locks, $lock_name ) {
 			$owner = ( time() + 120 ) . ':' . bin2hex( random_bytes( 16 ) );
-			$wpdb->query( $wpdb->prepare( "DELETE FROM {$locks} WHERE option_name=%s AND CAST(SUBSTRING_INDEX(option_value, ':', 1) AS UNSIGNED) < %d", $lock_name, time() ) );
+			// Expiry is checked here and the stale lock removed by its exact value, so this runs the same on MySQL and SQLite.
+			$held = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$locks} WHERE option_name=%s", $lock_name ) );
+			if ( is_string( $held ) && (int) $held < time() ) { $wpdb->query( $wpdb->prepare( "DELETE FROM {$locks} WHERE option_name=%s AND option_value=%s", $lock_name, $held ) ); }
 			return 1 === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$locks} (option_name, option_value, autoload) VALUES (%s,%s,'no')", $lock_name, $owner ) ) ? $owner : false;
 		};
 		$unlock = static function ( $owner ) use ( $wpdb, $locks, $lock_name ) { $wpdb->query( $wpdb->prepare( "DELETE FROM {$locks} WHERE option_name=%s AND option_value=%s", $lock_name, $owner ) ); };

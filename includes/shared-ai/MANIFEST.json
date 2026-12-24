@@ -1,12 +1,12 @@
 {
   "library": "acemedia-shared-ai",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "files": {
-    "admin.php": "daf31f1d288b98a6dcc4246341e26347bef93cdda8b67f279da1813e9afd2815",
-    "bootstrap.php": "9cb7fad01ced4210b26416fd48f986162c3c4198e83c1cb27edb0085359808bd",
+    "admin.php": "60b808eb81348598912dff7ed7149d8aea1fcf8f5d90403b47df783bedf079c6",
+    "bootstrap.php": "0e41d1179f10511d1aea88b4fdef360ba85de0b1eecf24448dfc505c2cf98e9b",
     "oauth.php": "0b4db0a80b3529a0f7629b949381b9d27e2b7bdf6f196f6bc2703eee316dd833",
     "responses.php": "4abfe798d7cb4268568d4c9e073a97ce81f4d5ecd12c535969289a636b967199",
-    "service.php": "a0d2992d74ea1365f40522ee2fc35bc6c25df1d3855b74b5be6e977d68480781",
+    "service.php": "f35521a34c220be39fc4c505ea0e3c1917899b7c7e83c794eb25a06a47662207",
     "session.php": "d9381f2271e7951a2987028518cf0eed9a7e10768685114ce5466fc78583251f"
   }
 }

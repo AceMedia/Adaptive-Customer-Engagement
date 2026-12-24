@@ -66,7 +66,7 @@ Yes. It tracks product and category interest and surfaces repeat-interest report
 * Fix the due follow-up chat count, which compared the follow-up date with an empty string and made MySQL log "Incorrect DATETIME value". Counts are unchanged; a regression test now checks that no SQL compares a date column with an empty string.
 
 = 0.1.7 =
-* Bundle the shared Ace AI library 1.5.0, identical to the copy in Ace Crawl Enhancer and checked by `tests/shared-ai-manifest-test.php`. It now registers only under `acemedia_ai_bundles`, so the newest copy is elected in either plugin load order.
+* Bundle the shared Ace AI library 1.5.1, identical to the copy in Ace Crawl Enhancer and checked by `tests/shared-ai-manifest-test.php`. It now registers only under `acemedia_ai_bundles`, so the newest copy is elected in either plugin load order.
 * Claude Code joins Codex CLI as a text connection through a runner set up on your own server; the connection screen explains how. The library never runs programs itself, and the old in-library Codex bridge is gone (runners use `acemedia_ai_cli_runner`, or `acemedia_ai_codex_runner` for Codex).
 * Every AI provider stops when WordPress's own AI switch (`wp_supports_ai()`) is off, the connection screen recommends WordPress AI when a provider is set up under Settings > Connectors, and a read-only Abilities API ability reports the connection without any keys.
 

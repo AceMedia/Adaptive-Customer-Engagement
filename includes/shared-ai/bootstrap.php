@@ -1,7 +1,7 @@
 <?php
-/** Shared Ace AI library 1.5.0. Every plugin carries an identical copy (see MANIFEST.json); the newest elected copy serves them all. */
+/** Shared Ace AI library 1.5.1. Every plugin carries an identical copy (see MANIFEST.json); the newest elected copy serves them all. */
 defined( 'ABSPATH' ) || exit;
-$GLOBALS['acemedia_ai_bundles']['1.5.0'][__DIR__] = true;
+$GLOBALS['acemedia_ai_bundles']['1.5.1'][__DIR__] = true;
 
 // acecrawl-source-only:start
 // Copies before 1.5.0 registered in ace_ai_bundles. Read it for one release so mixed versions still elect the newest.
