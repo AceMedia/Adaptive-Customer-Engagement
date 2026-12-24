@@ -193,7 +193,7 @@ final class RepWorkspace {
 	 * @param array<int, mixed> $coverage From coverage().
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function area_orders( array $coverage ): array {
+	public function area_orders( array $coverage, array $person = array() ): array {
 		if ( ! $coverage || ! function_exists( 'wc_get_orders' ) ) {
 			return array();
 		}
@@ -201,7 +201,17 @@ final class RepWorkspace {
 		$orders = wc_get_orders( array( 'limit' => 150, 'orderby' => 'date', 'order' => 'DESC', 'type' => 'shop_order', 'status' => array( 'wc-processing', 'wc-completed', 'wc-on-hold' ), 'date_created' => '>' . ( time() - 60 * DAY_IN_SECONDS ) ) );
 		foreach ( $orders as $order ) {
 			$postcode = $order->get_shipping_postcode() ?: $order->get_billing_postcode();
+			$group    = LeadRouter::group_for_order( $order );
+			$brand    = LeadRouter::brand_for_order( $order );
+			$brands   = array_filter( (array) ( $person['brands'] ?? array() ) );
+			if ( $brands && '' !== $brand && ! in_array( $brand, $brands, true ) ) {
+				continue;
+			}
 			foreach ( $coverage as $entry ) {
+				// Like leads: an order for a product type this person does not sell there is not theirs to see.
+				if ( $entry['groups'] && '' !== $group && ! in_array( $group, $entry['groups'], true ) ) {
+					continue;
+				}
 				foreach ( (array) $entry['territory']['prefixes'] as $prefix ) {
 					if ( TerritoryResolver::match_score( (string) $prefix, TerritoryResolver::outward( (string) $postcode ) ) > 0 ) {
 						$found[] = array(
@@ -348,7 +358,7 @@ final class RepWorkspace {
 				</table>
 			<?php endif; ?>
 
-			<?php $orders = $this->area_orders( $coverage ); ?>
+			<?php $orders = $this->area_orders( $coverage, $person ); ?>
 			<?php if ( function_exists( 'wc_get_orders' ) ) : ?>
 				<h2><?php esc_html_e( 'Recent website orders in your areas', 'adaptive-customer-engagement' ); ?></h2>
 				<p class="description"><?php esc_html_e( 'Orders placed on the website in the last 60 days, whoever dealt with them.', 'adaptive-customer-engagement' ); ?></p>

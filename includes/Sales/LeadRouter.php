@@ -153,13 +153,12 @@ final class LeadRouter {
 	 * @param mixed $order Order or order ID.
 	 * @return void
 	 */
-	public function from_order( $order ): void {
-		if ( ! $order instanceof \WC_Order ) {
-			$order = function_exists( 'wc_get_order' ) ? wc_get_order( $order ) : null;
-		}
-		if ( ! $order instanceof \WC_Order || ! $this->sales->people() ) {
-			return;
-		}
+	/**
+	 * The words an order is classified from (item and category names) and its product ids.
+	 *
+	 * @return array{0: array<int, string>, 1: array<int, int>}
+	 */
+	private static function order_words( \WC_Order $order ): array {
 		$names = array();
 		$ids   = array();
 		foreach ( $order->get_items() as $item ) {
@@ -170,6 +169,28 @@ final class LeadRouter {
 				$names[] = $term->name;
 			}
 		}
+		return array( $names, $ids );
+	}
+
+	/** The product type an order falls under, or '' when its items match none. */
+	public static function group_for_order( \WC_Order $order ): string {
+		return LeadClassifier::group_for_text( implode( ' ', self::order_words( $order )[0] ), self::group_keywords() );
+	}
+
+	/** The brand an order falls under, or '' when none is recognised. */
+	public static function brand_for_order( \WC_Order $order ): string {
+		list( $names, $ids ) = self::order_words( $order );
+		return self::brand_for( implode( ' ', $names ), $ids );
+	}
+
+	public function from_order( $order ): void {
+		if ( ! $order instanceof \WC_Order ) {
+			$order = function_exists( 'wc_get_order' ) ? wc_get_order( $order ) : null;
+		}
+		if ( ! $order instanceof \WC_Order || ! $this->sales->people() ) {
+			return;
+		}
+		list( $names, $ids ) = self::order_words( $order );
 		$postcode = (string) ( $order->get_shipping_postcode() ?: $order->get_billing_postcode() );
 		$country  = (string) ( $order->get_shipping_country() ?: $order->get_billing_country() ?: 'GB' );
 		$group    = LeadClassifier::group_for_text( implode( ' ', $names ), self::group_keywords() );

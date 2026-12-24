@@ -189,7 +189,7 @@ const escapeHtml = ( text ) => String( text ?? '' ).replace( /[&<>"]/g, ( char )
  * it was given, which is how a salesperson sees just their own patch; `showGaps` off leaves
  * out the red hatching for products nobody covers, which is a manager's concern.
  */
-export function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick, leads = [], leadKinds = [ 'hot', 'warm' ], focus = false, showGaps = true } ) {
+export function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick, leads = [], leadKinds = [ 'hot', 'warm' ], focus = false, showGaps = true, onUnplaced } ) {
 	const node = useRef( null );
 	const map = useRef( null );
 	const features = useRef( null );
@@ -336,12 +336,18 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 			centres.current = Object.fromEntries( features.current.map( ( feature ) => [ feature.properties.district, districtCentre( feature ).centre ] ) );
 		}
 		const byDistrict = {};
+		const unplaced = [];
 		leads.filter( ( lead ) => leadKinds.includes( lead.kind ) ).forEach( ( lead ) => {
 			const district = outwardOf( lead.postcode );
 			if ( centres.current[ district ] ) {
 				( byDistrict[ district ] = byDistrict[ district ] || [] ).push( lead );
+			} else {
+				unplaced.push( district || '?' );
 			}
 		} );
+		if ( onUnplaced ) {
+			onUnplaced( unplaced.sort().join( ', ' ) );
+		}
 		const points = Object.entries( byDistrict ).map( ( [ district, list ] ) => ( {
 			type: 'Feature',
 			geometry: { type: 'Point', coordinates: centres.current[ district ] },
@@ -461,6 +467,11 @@ function LeadsPanel( { people, groups, brands, defaults, onSaveDefaults, busy } 
 					{ state.counts.map( ( row ) => `${ names[ row.person_id ] || __( 'Unassigned', TD ) }: ${ row.leads } ${ __( 'leads', TD ) }, ${ row.introductions } ${ __( 'website introductions', TD ) }` ).join( ' · ' ) }
 				</p>
 			) }
+			{ ! defaults?.unassigned_email && (
+				<Notice status="warning" isDismissible={ false }>
+					{ __( 'Leads that nobody covers are not emailed to anyone, straight away or in the daily digest. Add an address under Lead settings.', TD ) }
+				</Notice>
+			) }
 			<Button variant="tertiary" onClick={ () => setShowDefaults( ! showDefaults ) }>{ __( 'Lead settings', TD ) }</Button>
 			{ showDefaults && (
 				<>
@@ -488,6 +499,7 @@ export default function SalesView( { active } ) {
 	const [ mapProducts, setMapProducts ] = useState( null );
 	const [ openLeads, setOpenLeads ] = useState( [] );
 	const [ leadKinds, setLeadKinds ] = useState( [ 'hot', 'warm' ] );
+	const [ unplaced, setUnplaced ] = useState( '' );
 	const [ saved, setSaved ] = useState( 0 );
 	useEffect( () => {
 		const timer = saved ? setTimeout( () => setSaved( 0 ), 2500 ) : 0;
@@ -689,6 +701,7 @@ export default function SalesView( { active } ) {
 										value={ leadKinds }
 										onChange={ setLeadKinds }
 									/>
+									{ !! unplaced && <em className="ace-sales__unplaced">{ sprintf( /* translators: %s: postcode districts */ __( 'Not on the map (no outline for the district): %s', TD ), unplaced ) }</em> }
 								</div>
 								<ul>
 									{ people.filter( ( person ) => territories.some( ( item ) => item.enabled && shownProducts.some( ( slug ) => repFor( item, people, slug )?.id === person.id ) ) ).map( ( person ) => (
@@ -698,7 +711,7 @@ export default function SalesView( { active } ) {
 									{ territories.some( ( item ) => shownProducts.some( ( slug ) => ! repFor( item, people, slug ) ) ) && <li><span className="ace-sales__swatch is-hatched" />{ __( 'Red hatching: no rep for a ticked product', TD ) }</li> }
 								</ul>
 							</div>
-							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } products={ shownProducts } groups={ groups } selectedId={ territory?.id || 0 } onPick={ pickDistrict } leads={ mapLeads } leadKinds={ leadKinds } />
+							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } products={ shownProducts } groups={ groups } selectedId={ territory?.id || 0 } onPick={ pickDistrict } leads={ mapLeads } leadKinds={ leadKinds } onUnplaced={ setUnplaced } />
 						</>
 					) : (
 						<div className="ace-sales__empty">
