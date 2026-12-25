@@ -189,9 +189,26 @@ function districtCentre( feature ) {
 	return { centre: [ ( west + east ) / 2, ( south + north ) / 2 ], box: [ west, south, east, north ] };
 }
 
+// Some leads are only known to a postcode area, such as "LS": they go in the middle of its districts.
+function withAreaCentres( centres ) {
+	const sums = {};
+	Object.entries( centres ).forEach( ( [ district, [ lng, lat ] ] ) => {
+		const area = ( district.match( /^[A-Z]+/ ) || [ '' ] )[ 0 ];
+		const sum = ( sums[ area ] = sums[ area ] || [ 0, 0, 0 ] );
+		sum[ 0 ] += lng;
+		sum[ 1 ] += lat;
+		sum[ 2 ]++;
+	} );
+	return { ...Object.fromEntries( Object.entries( sums ).map( ( [ area, [ lng, lat, n ] ] ) => [ area, [ lng / n, lat / n ] ] ) ), ...centres };
+}
+
+const NO_HISTORY = { past: {}, customers: {} };
+const total = ( counts ) => Object.values( counts ).reduce( ( sum, n ) => sum + n, 0 );
+
 const escapeHtml = ( text ) => String( text ?? '' ).replace( /[&<>"]/g, ( char ) => ( { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ char ] ) );
 
 const NO_PLACES = [];
+const OWN_PAGE = [ 'leads', 'prospects' ];
 
 /**
  * The territory map. `places` (each { ref, name, note, lat, lng }) are drawn as pins where they
@@ -200,7 +217,7 @@ const NO_PLACES = [];
  * it was given, which is how a salesperson sees just their own patch; `showGaps` off leaves
  * out the red hatching for products nobody covers, which is a manager's concern.
  */
-export function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick, leads = [], leadKinds = [ 'hot', 'warm' ], focus = false, showGaps = true, onUnplaced, places = NO_PLACES, onPlace } ) {
+export function TerritoryMap( { outlines, territories, people, products, groups, selectedId, onPick, history = NO_HISTORY, leads = [], leadKinds = [ 'hot', 'warm' ], focus = false, showGaps = true, onUnplaced, places = NO_PLACES, onPlace } ) {
 	const node = useRef( null );
 	const map = useRef( null );
 	const features = useRef( null );
@@ -232,6 +249,14 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 			instance.addLayer( { id: 'district-line', type: 'line', source: 'districts', paint: { 'line-color': '#495057', 'line-width': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 1.6, 0.25 ], 'line-opacity': [ 'case', [ '==', [ 'get', 'selected' ], 1 ], 0.9, 0.35 ] } } );
 			instance.addSource( 'borders', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } );
 			instance.addLayer( { id: 'territory-border', type: 'line', source: 'borders', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#1d2327', 'line-width': [ 'interpolate', [ 'linear' ], [ 'zoom' ], 4, 1.4, 8, 3, 11, 4.5 ] } } );
+			instance.addSource( 'history', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } );
+			instance.addLayer( { id: 'history-dots', type: 'circle', source: 'history', paint: {
+				'circle-radius': [ 'interpolate', [ 'linear' ], [ 'get', 'count' ], 1, 4, 10, 8, 40, 14 ],
+				'circle-color': [ 'case', [ '==', [ 'get', 'kind' ], 'customers' ], '#2b8a3e', '#495057' ],
+				'circle-opacity': 0.55,
+				'circle-stroke-color': '#ffffff',
+				'circle-stroke-width': 1,
+			} } );
 			instance.addSource( 'leads', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } );
 			instance.addLayer( { id: 'lead-dots', type: 'circle', source: 'leads', paint: {
 				'circle-radius': [ 'interpolate', [ 'linear' ], [ 'get', 'count' ], 1, 7, 5, 12, 20, 18 ],
@@ -249,6 +274,8 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 			instance.on( 'mousemove', 'lead-dots', leadPopup );
 			instance.on( 'click', 'lead-dots', leadPopup );
 			instance.on( 'mouseleave', 'lead-dots', () => popup.remove() );
+			instance.on( 'mousemove', 'history-dots', ( event ) => ! instance.queryRenderedFeatures( event.point, { layers: [ 'lead-dots', 'place-dots' ] } ).length && leadPopup( event ) );
+			instance.on( 'mouseleave', 'history-dots', () => popup.remove() );
 			instance.on( 'mousemove', 'place-dots', leadPopup );
 			instance.on( 'mouseleave', 'place-dots', () => popup.remove() );
 			instance.on( 'click', 'place-dots', ( event ) => latest.current.onPlace?.( event.features[ 0 ].properties.ref ) );
@@ -350,7 +377,7 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 			return;
 		}
 		if ( ! centres.current ) {
-			centres.current = Object.fromEntries( features.current.map( ( feature ) => [ feature.properties.district, districtCentre( feature ).centre ] ) );
+			centres.current = withAreaCentres( Object.fromEntries( features.current.map( ( feature ) => [ feature.properties.district, districtCentre( feature ).centre ] ) ) );
 		}
 		const byDistrict = {};
 		const unplaced = [];
@@ -361,11 +388,16 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 			if ( centres.current[ district ] ) {
 				( byDistrict[ district ] = byDistrict[ district ] || [] ).push( lead );
 			} else {
-				unplaced.push( exact || '?' );
+				unplaced.push( exact );
 			}
 		} );
 		if ( onUnplaced ) {
-			onUnplaced( unplaced.sort().join( ', ' ) );
+			const nowhere = unplaced.filter( ( one ) => ! one ).length;
+			const unknown = [ ...new Set( unplaced.filter( Boolean ) ) ].sort().join( ', ' );
+			onUnplaced( [
+				nowhere > 0 && sprintf( /* translators: %d: number of leads */ _n( '%d lead has no UK postcode, so it is only in the list.', '%d leads have no UK postcode, so they are only in the list.', nowhere, TD ), nowhere ),
+				unknown && sprintf( /* translators: %s: postcode districts */ __( 'Not on the map (no outline for the district): %s', TD ), unknown ),
+			].filter( Boolean ).join( ' ' ) );
 		}
 		const points = Object.entries( byDistrict ).map( ( [ district, list ] ) => ( {
 			type: 'Feature',
@@ -379,6 +411,21 @@ export function TerritoryMap( { outlines, territories, people, products, groups,
 		} ) );
 		map.current.getSource( 'leads' ).setData( { type: 'FeatureCollection', features: points } );
 	}, [ ready, leads, leadKinds.join( ',' ) ] );
+
+	useEffect( () => {
+		if ( ! ready || ! centres.current ) {
+			return;
+		}
+		const points = [];
+		[ 'past', 'customers' ].filter( ( kind ) => leadKinds.includes( kind ) ).forEach( ( kind ) => Object.entries( history[ kind ] ).forEach( ( [ district, count ] ) => {
+			const at = centres.current[ district ] || centres.current[ ( district.match( /^[A-Z]+/ ) || [ '' ] )[ 0 ] ];
+			if ( at ) {
+				const said = kind === 'customers' ? sprintf( /* translators: %d: number of customers */ _n( '%d customer', '%d customers', count, TD ), count ) : sprintf( /* translators: %d: number of past enquiries */ _n( '%d past enquiry', '%d past enquiries', count, TD ), count );
+				points.push( { type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { kind, count, html: `<strong>${ escapeHtml( district ) }</strong><br>${ escapeHtml( said ) }` } } );
+			}
+		} ) );
+		map.current.getSource( 'history' ).setData( { type: 'FeatureCollection', features: points } );
+	}, [ ready, history, leadKinds.join( ',' ) ] );
 
 	useEffect( () => {
 		if ( ! ready ) {
@@ -407,6 +454,12 @@ const REASONS = {
 	public_body: __( 'Council, government or education', TD ),
 	new_business: __( 'Not an existing customer', TD ),
 	repeat_views: __( 'Repeat product views', TD ),
+	past_record: __( 'Added from past records', TD ),
+	unpaid_order: __( 'Started an order but did not pay', TD ),
+	ordered_since: __( 'Has ordered since', TD ),
+	place_order: __( 'Postcode taken from their order', TD ),
+	place_company: __( 'Postcode is the company’s registered office', TD ),
+	place_town: __( 'Place estimated from the town', TD ),
 	needs_review: __( 'Weak company match: check before contacting', TD ),
 	prospect: __( 'Suggested: they have not been in touch', TD ),
 	api: __( 'Sent in from another system', TD ),
@@ -904,7 +957,10 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 		}
 		return { new: __( 'Waiting', TD ), contacted: __( 'Contacted', TD ), closed: __( 'Closed', TD ) }[ lead.status ] || lead.status;
 	};
-	const when = ( utc ) => new Date( `${ utc.replace( ' ', 'T' ) }Z` ).toLocaleString( undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } );
+	const when = ( utc ) => {
+		const at = new Date( `${ utc.replace( ' ', 'T' ) }Z` );
+		return at.toLocaleString( undefined, { day: 'numeric', month: 'short', ...( at.getFullYear() === new Date().getFullYear() ? { hour: '2-digit', minute: '2-digit' } : { year: 'numeric' } ) } );
+	};
 	const downloadCsv = () => {
 		const head = [ 'Received', 'Kind', 'Status', 'Salesperson', 'Company', 'Name', 'Email', 'Phone', 'Postcode', 'Product type', 'Brand', 'Items', 'Value', 'Summary', 'Notes' ];
 		const rows = state.leads.map( ( lead ) => [ lead.created_at, lead.kind, lead.outcome || lead.status, names[ lead.person_id ] || '', lead.contact_company, lead.contact_name, lead.contact_email, lead.contact_phone, lead.postcode, groups[ lead.product_group ] || lead.product_group, brands[ lead.brand ] || lead.brand, lead.item_count, lead.order_total, lead.summary, lead.notes.map( ( one ) => one.text ).join( ' | ' ) ] );
@@ -931,6 +987,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 			</div>
 			<p className="ace-sales__hint" role="status">
 				{ loading ? __( 'Loading…', TD ) : sprintf( /* translators: %d: number of leads */ _n( '%d lead shown', '%d leads shown', state.leads.length, TD ), state.leads.length ) }
+				{ state.leads.length === 200 && ` ${ __( 'Only the first 200 are listed. Search or filter to find others.', TD ) }` }
 				{ filtered && <> · <Button variant="link" onClick={ () => setFilters( NO_FILTERS ) }>{ __( 'Clear filters', TD ) }</Button></> }
 				{ state.leads.length > 0 && <> · <Button variant="link" onClick={ downloadCsv }>{ __( 'Download as CSV', TD ) }</Button></> }
 			</p>
@@ -1055,18 +1112,36 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 	);
 }
 
-export default function SalesView( { active, openAccount } ) {
+export default function SalesView( { active, page = 'sales', goTo, openAccount } ) {
 	const [ data, setData ] = useState( null );
 	const [ error, setError ] = useState( '' );
 	const [ notice, setNotice ] = useState( '' );
 	const [ busy, setBusy ] = useState( false );
-	const [ tab, setTab ] = useState( [ 'leads', 'report', 'prospects' ].includes( config.tab ) ? config.tab : 'territories' );
+	const [ tab, setTab ] = useState( OWN_PAGE.includes( page ) ? page : [ 'leads', 'report', 'prospects' ].includes( config.tab ) ? config.tab : 'territories' );
+	// Leads and prospects have their own menu items; every other tab belongs to Sales territories.
+	const openTab = ( key ) => {
+		setTab( key );
+		const home = OWN_PAGE.includes( key ) ? key : 'sales';
+		if ( home !== page ) {
+			goTo( home );
+		}
+	};
+	const pageBefore = useRef( page );
+	useEffect( () => {
+		if ( OWN_PAGE.includes( page ) ) {
+			setTab( page );
+		} else if ( page === 'sales' && OWN_PAGE.includes( pageBefore.current ) ) {
+			setTab( ( had ) => ( OWN_PAGE.includes( had ) ? 'territories' : had ) );
+		}
+		pageBefore.current = page;
+	}, [ page ] );
+	const [ history, setHistory ] = useState( NO_HISTORY );
 	const [ territory, setTerritory ] = useState( null );
 	const [ person, setPerson ] = useState( null );
 	const [ progress, setProgress ] = useState( '' );
 	const [ mapProducts, setMapProducts ] = useState( null );
 	const [ openLeads, setOpenLeads ] = useState( [] );
-	const [ leadKinds, setLeadKinds ] = useState( [ 'hot', 'warm' ] );
+	const [ leadKinds, setLeadKinds ] = useState( [ 'hot', 'warm', 'customers' ] );
 	const [ unplaced, setUnplaced ] = useState( '' );
 	const [ places, setPlaces ] = useState( NO_PLACES );
 	const [ place, setPlace ] = useState( '' );
@@ -1208,7 +1283,11 @@ export default function SalesView( { active, openAccount } ) {
 	// Open leads for the map's markers; refreshed when the tab changes, which is when they move.
 	useEffect( () => {
 		if ( active ) {
-			api( '/admin/sales/leads' ).then( ( next ) => setOpenLeads( ( next.leads || [] ).filter( ( lead ) => lead.status !== 'closed' ) ) ).catch( () => {} );
+			api( '/admin/sales/map' ).then( ( next ) => {
+				setOpenLeads( next.leads || [] );
+				// An empty PHP list arrives as [] rather than {}.
+				setHistory( { past: { ...next.past }, customers: { ...next.customers } } );
+			} ).catch( () => {} );
 		}
 	}, [ active, tab ] );
 	const mapLeads = useMemo( () => openLeads.map( ( lead ) => ( {
@@ -1258,7 +1337,7 @@ export default function SalesView( { active, openAccount } ) {
 					{ data.outlines ? (
 						<>
 							<div className="ace-sales__legend">
-								<h2>{ __( 'Sales territories', TD ) }</h2>
+								<h2>{ page === 'leads' ? __( 'Leads map', TD ) : page === 'prospects' ? __( 'Prospects map', TD ) : __( 'Sales territories', TD ) }</h2>
 								{ Object.keys( groups ).length > 1 && (
 									<div className="ace-sales__show">
 										<strong>{ __( 'Show reps for', TD ) }</strong>
@@ -1271,12 +1350,14 @@ export default function SalesView( { active, openAccount } ) {
 										groups={ {
 											hot: sprintf( /* translators: %d: number of leads */ __( 'Hot (%d)', TD ), openLeads.filter( ( lead ) => lead.kind === 'hot' ).length ),
 											warm: sprintf( /* translators: %d: number of leads */ __( 'Warm (%d)', TD ), openLeads.filter( ( lead ) => lead.kind === 'warm' ).length ),
+											customers: sprintf( /* translators: %d: number of customers */ __( 'Customers (%d)', TD ), total( history.customers ) ),
+											past: sprintf( /* translators: %d: number of closed leads */ __( 'Past enquiries (%d)', TD ), total( history.past ) ),
 										} }
 										value={ leadKinds }
 										onChange={ setLeadKinds }
 									/>
 									{ openLeads.some( ( lead ) => lead.status === 'new' && lead.reminded_at ) && <em className="ace-sales__unplaced">{ __( 'Dark ring: a lead is overdue for a reply', TD ) }</em> }
-									{ !! unplaced && <em className="ace-sales__unplaced">{ sprintf( /* translators: %s: postcode districts */ __( 'Not on the map (no outline for the district): %s', TD ), unplaced ) }</em> }
+									{ !! unplaced && <em className="ace-sales__unplaced">{ unplaced }</em> }
 								</div>
 								<ul>
 									{ people.filter( ( person ) => territories.some( ( item ) => item.enabled && shownProducts.some( ( slug ) => repFor( item, people, slug )?.id === person.id ) ) ).map( ( person ) => (
@@ -1286,7 +1367,7 @@ export default function SalesView( { active, openAccount } ) {
 									{ territories.some( ( item ) => shownProducts.some( ( slug ) => ! repFor( item, people, slug ) ) ) && <li><span className="ace-sales__swatch is-hatched" />{ __( 'Red hatching: no rep for a ticked product', TD ) }</li> }
 								</ul>
 							</div>
-							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } products={ shownProducts } groups={ groups } selectedId={ territory?.id || 0 } onPick={ pickDistrict } leads={ mapLeads } leadKinds={ leadKinds } onUnplaced={ setUnplaced } places={ tab === 'prospects' ? places : NO_PLACES } onPlace={ setPlace } />
+							<TerritoryMap outlines={ data.outlines } territories={ territories } people={ people } products={ shownProducts } groups={ groups } selectedId={ territory?.id || 0 } onPick={ pickDistrict } history={ history } leads={ mapLeads } leadKinds={ leadKinds } onUnplaced={ setUnplaced } places={ tab === 'prospects' ? places : NO_PLACES } onPlace={ setPlace } />
 						</>
 					) : (
 						<div className="ace-sales__empty">
@@ -1339,7 +1420,7 @@ export default function SalesView( { active, openAccount } ) {
 						} }
 					>
 						{ [ [ 'leads', __( 'Leads', TD ) ], ...( data.prospects ? [ [ 'prospects', __( 'Prospects', TD ) ] ] : [] ), [ 'report', __( 'Report', TD ) ], [ 'territories', __( 'Territories', TD ) ], [ 'people', __( 'Salespeople', TD ) ], [ 'catalogue', __( 'Products and brands', TD ) ], [ 'test', __( 'Test a postcode', TD ) ] ].map( ( [ key, label ] ) => (
-							<button key={ key } type="button" role="tab" id={ `ace-sales-tab-${ key }` } aria-selected={ tab === key } tabIndex={ tab === key ? 0 : -1 } className={ tab === key ? 'is-active' : '' } onClick={ () => setTab( key ) }>{ label }</button>
+							<button key={ key } type="button" role="tab" id={ `ace-sales-tab-${ key }` } aria-selected={ tab === key } tabIndex={ tab === key ? 0 : -1 } className={ tab === key ? 'is-active' : '' } onClick={ () => openTab( key ) }>{ label }</button>
 						) ) }
 					</div>
 

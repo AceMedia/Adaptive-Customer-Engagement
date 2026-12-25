@@ -9,6 +9,7 @@
 namespace ACE\AdaptiveCustomerEngagement\Admin;
 
 use ACE\AdaptiveCustomerEngagement\Database\Schema;
+use ACE\AdaptiveCustomerEngagement\Sales\BusinessData;
 use ACE\AdaptiveCustomerEngagement\Sales\LeadRouter;
 use ACE\AdaptiveCustomerEngagement\Sales\Prospects;
 use ACE\AdaptiveCustomerEngagement\Sales\SalesRepository;
@@ -30,15 +31,23 @@ final class DashboardWidgets {
 	public function add(): void {
 		// Leads carry contact details, so they need the same permission as the leads inbox.
 		if ( current_user_can( Capabilities::MANAGE ) && ( LeadRouter::is_collecting( new SalesRepository() ) || $this->leads()['waiting'] ) ) {
-			wp_add_dashboard_widget( 'ace_leads_widget', esc_html__( 'Leads needing a reply', 'adaptive-customer-engagement' ), array( $this, 'render_leads' ) );
+			$this->widget( 'ace_leads_widget', esc_html__( 'Leads needing a reply', 'adaptive-customer-engagement' ), array( $this, 'render_leads' ) );
 		}
 		if ( current_user_can( Capabilities::MANAGE ) && Prospects::source() ) {
-			wp_add_dashboard_widget( 'ace_prospects_widget', esc_html__( 'Businesses to contact', 'adaptive-customer-engagement' ), array( $this, 'render_prospects' ) );
+			$this->widget( 'ace_prospects_widget', esc_html__( 'Businesses to contact', 'adaptive-customer-engagement' ), array( $this, 'render_prospects' ) );
 		}
 		if ( current_user_can( Capabilities::VIEW ) || current_user_can( Capabilities::MANAGE ) ) {
-			wp_add_dashboard_widget( 'ace_companies_widget', esc_html__( 'Organisations visiting', 'adaptive-customer-engagement' ), array( $this, 'render_companies' ) );
-			wp_add_dashboard_widget( 'ace_interest_widget', esc_html__( 'Product and service interest', 'adaptive-customer-engagement' ), array( $this, 'render_interest' ) );
+			if ( current_user_can( Capabilities::MANAGE ) && has_filter( 'ace_company_profiles' ) ) {
+				$this->widget( 'ace_business_widget', esc_html__( 'Who your customers are', 'adaptive-customer-engagement' ), array( $this, 'render_business' ) );
+			}
+			$this->widget( 'ace_companies_widget', esc_html__( 'Organisations visiting', 'adaptive-customer-engagement' ), array( $this, 'render_companies' ) );
+			$this->widget( 'ace_interest_widget', esc_html__( 'Product and service interest', 'adaptive-customer-engagement' ), array( $this, 'render_interest' ) );
 		}
+	}
+
+	/** Top of the third column, until someone moves it. */
+	private function widget( string $id, string $title, callable $show ): void {
+		wp_add_dashboard_widget( $id, $title, $show, null, null, 'column3', 'high' );
 	}
 
 	/**
@@ -160,7 +169,7 @@ final class DashboardWidgets {
 		$leads = $this->leads();
 		if ( ! $leads['waiting'] ) {
 			echo '<p>' . esc_html__( 'No leads are waiting. New enquiries and large orders appear here.', 'adaptive-customer-engagement' ) . '</p>';
-			$this->link( 'sales', __( 'Open leads', 'adaptive-customer-engagement' ), array( 'ace_tab' => 'leads' ) );
+			$this->link( 'leads', __( 'Open leads', 'adaptive-customer-engagement' ) );
 			return;
 		}
 		echo '<p><strong>' . esc_html( sprintf( /* translators: %s: number of leads */ _n( '%s lead waiting', '%s leads waiting', $leads['waiting'], 'adaptive-customer-engagement' ), number_format_i18n( $leads['waiting'] ) ) ) . '</strong> · '
@@ -181,7 +190,7 @@ final class DashboardWidgets {
 				$leads['rows']
 			)
 		);
-		$this->link( 'sales', __( 'Open leads', 'adaptive-customer-engagement' ), array( 'ace_tab' => 'leads' ) );
+		$this->link( 'leads', __( 'Open leads', 'adaptive-customer-engagement' ) );
 	}
 
 	public function render_prospects(): void {
@@ -209,7 +218,25 @@ final class DashboardWidgets {
 				echo '<p class="description">' . esc_html( implode( ' ', $list['credits'] ) ) . '</p>';
 			}
 		}
-		$this->link( 'sales', 'not_set_up' === $list['state'] ? __( 'Choose what to look for', 'adaptive-customer-engagement' ) : __( 'Open prospects', 'adaptive-customer-engagement' ), array( 'ace_tab' => 'prospects' ) );
+		$this->link( 'prospects', 'not_set_up' === $list['state'] ? __( 'Choose what to look for', 'adaptive-customer-engagement' ) : __( 'Open prospects', 'adaptive-customer-engagement' ) );
+	}
+
+	public function render_business(): void {
+		$data = ( new BusinessData() )->summary();
+		if ( ! $data['with_details'] ) {
+			echo '<p>' . esc_html__( 'Company details are looked up once a day. None have come back yet.', 'adaptive-customer-engagement' ) . '</p>';
+		} else {
+			/* translators: 1: companies with details, 2: all companies */
+			echo '<p>' . esc_html( sprintf( __( 'Details found for %1$s of %2$s companies that have been in touch or ordered.', 'adaptive-customer-engagement' ), number_format_i18n( $data['with_details'] ), number_format_i18n( $data['companies'] ) ) ) . '</p>';
+			$this->table(
+				array( __( 'Most common industries', 'adaptive-customer-engagement' ), __( 'Companies', 'adaptive-customer-engagement' ) ),
+				array_map( static function ( $one ) { return array( $one['name'], '', number_format_i18n( $one['count'] ) ); }, array_slice( $data['industries'], 0, self::ROWS ) )
+			);
+			if ( $data['credits'] ) {
+				echo '<p class="description">' . esc_html( implode( ' ', $data['credits'] ) ) . '</p>';
+			}
+		}
+		$this->link( 'business-data', __( 'Open business data', 'adaptive-customer-engagement' ) );
 	}
 
 	public function render_companies(): void {

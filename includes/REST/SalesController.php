@@ -54,6 +54,8 @@ final class SalesController {
 			array( '/admin/sales/outlines', 'POST', 'fetch_outlines' ),
 			array( '/admin/sales/leads', 'GET', 'leads' ),
 			array( '/admin/sales/leads/(?P<id>\d+)', 'PUT', 'update_lead' ),
+			array( '/admin/sales/map', 'GET', 'map' ),
+			array( '/admin/business-data', 'GET', 'business_data' ),
 			array( '/admin/sales/defaults', 'POST', 'save_defaults' ),
 			array( '/admin/sales/webhook', 'POST', 'save_webhook' ),
 			array( '/admin/sales/webhook/test', 'POST', 'test_webhook' ),
@@ -224,6 +226,15 @@ final class SalesController {
 		}
 		$counts = $wpdb->get_results( "SELECT person_id, COUNT(*) AS leads, SUM(website_introduction) AS introductions, SUM(status = 'new') AS waiting FROM {$table} GROUP BY person_id", ARRAY_A ) ?: array();
 		return rest_ensure_response( array( 'leads' => $rows, 'counts' => $counts ) );
+	}
+
+	/** Open leads, past enquiries and customers, for the map. */
+	public function map(): WP_REST_Response {
+		return rest_ensure_response( ( new \ACE\AdaptiveCustomerEngagement\Sales\History( $this->sales ) )->map() );
+	}
+
+	public function business_data(): WP_REST_Response {
+		return rest_ensure_response( ( new \ACE\AdaptiveCustomerEngagement\Sales\BusinessData() )->summary() );
 	}
 
 	/** How often each source of company matches is right. */

@@ -10,7 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Database;
 defined( 'ABSPATH' ) || exit;
 
 final class Schema {
-	public const SCHEMA_VERSION        = '0.1.24';
+	public const SCHEMA_VERSION        = '0.1.25';
 	public const SCHEMA_VERSION_OPTION = 'ace_schema_version';
 
 	/**
@@ -106,6 +106,8 @@ final class Schema {
 			source_provider VARCHAR(100) NULL,
 			source_payload LONGTEXT NULL,
 			confidence VARCHAR(20) DEFAULT 'unknown',
+			profile LONGTEXT NULL,
+			profiled_at DATETIME NULL,
 			first_seen DATETIME NULL,
 			last_seen DATETIME NULL,
 			total_sessions BIGINT UNSIGNED DEFAULT 0,

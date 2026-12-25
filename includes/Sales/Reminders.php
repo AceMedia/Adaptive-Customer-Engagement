@@ -70,7 +70,7 @@ final class Reminders {
 		$due = array();
 		foreach ( array( 'hot' => 'remind_hot_hours', 'warm' => 'remind_warm_hours' ) as $kind => $key ) {
 			if ( (float) $settings[ $key ] > 0 ) {
-				$due = array_merge( $due, $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE status = 'new' AND reasons NOT LIKE '%%needs_review%%' AND kind = %s AND reminded_at IS NULL AND created_at <= %s ORDER BY created_at ASC LIMIT 200", $kind, $ago( $settings[ $key ] ) ), ARRAY_A ) ?: array() ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$due = array_merge( $due, $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE status = 'new' AND reasons NOT LIKE '%%needs_review%%' AND reasons NOT LIKE '%%past_record%%' AND kind = %s AND reminded_at IS NULL AND created_at <= %s ORDER BY created_at ASC LIMIT 200", $kind, $ago( $settings[ $key ] ) ), ARRAY_A ) ?: array() ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			}
 		}
 		$batches = array();
@@ -82,7 +82,7 @@ final class Reminders {
 		}
 		foreach ( $batches as $to => $batch ) {
 			$count = count( $batch['rows'] );
-			if ( '' !== $to && $this->router->send( $to, sprintf( _n( '%d lead is waiting for a reply', '%d leads are waiting for a reply', $count, 'adaptive-customer-engagement' ), $count ), ( $batch['name'] ? "Hello {$batch['name']},\n\n" : '' ) . "Nobody has marked these as contacted yet:\n\n" . implode( "\n\n", array_map( array( LeadRouter::class, 'describe' ), $batch['rows'] ) ) . "\n\nOpen them: " . admin_url( 'admin.php?page=adaptive-customer-engagement-sales&tab=leads' ) ) ) {
+			if ( '' !== $to && $this->router->send( $to, sprintf( _n( '%d lead is waiting for a reply', '%d leads are waiting for a reply', $count, 'adaptive-customer-engagement' ), $count ), ( $batch['name'] ? "Hello {$batch['name']},\n\n" : '' ) . "Nobody has marked these as contacted yet:\n\n" . implode( "\n\n", array_map( array( LeadRouter::class, 'describe' ), $batch['rows'] ) ) . "\n\nOpen them: " . admin_url( 'admin.php?page=adaptive-customer-engagement-leads' ) ) ) {
 				++$done['emails'];
 			}
 			// Marked even with no address to send to, so the lead still shows as overdue and is not looked at again every hour.
@@ -93,7 +93,7 @@ final class Reminders {
 
 		// Second step: still untouched some hours after the reminder, so tell the manager.
 		if ( (float) $settings['escalate_hours'] > 0 ) {
-			$late = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE status = 'new' AND reasons NOT LIKE '%%needs_review%%' AND person_id IS NOT NULL AND reminded_at IS NOT NULL AND escalated_at IS NULL AND reminded_at <= %s ORDER BY created_at ASC LIMIT 200", $ago( $settings['escalate_hours'] ) ), ARRAY_A ) ?: array(); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$late = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE status = 'new' AND reasons NOT LIKE '%%needs_review%%' AND reasons NOT LIKE '%%past_record%%' AND person_id IS NOT NULL AND reminded_at IS NOT NULL AND escalated_at IS NULL AND reminded_at <= %s ORDER BY created_at ASC LIMIT 200", $ago( $settings['escalate_hours'] ) ), ARRAY_A ) ?: array(); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			if ( $late ) {
 				$lines = array_map(
 					static function ( $row ) use ( $people ) {
@@ -102,7 +102,7 @@ final class Reminders {
 					$late
 				);
 				$count = count( $late );
-				if ( $settings['unassigned_email'] && $this->router->send( (string) $settings['unassigned_email'], sprintf( _n( '%d lead has had no reply after a reminder', '%d leads have had no reply after a reminder', $count, 'adaptive-customer-engagement' ), $count ), "These were sent to a salesperson, who was reminded, and are still not marked as contacted:\n\n" . implode( "\n\n", $lines ) . "\n\nOpen them: " . admin_url( 'admin.php?page=adaptive-customer-engagement-sales&tab=leads' ) ) ) {
+				if ( $settings['unassigned_email'] && $this->router->send( (string) $settings['unassigned_email'], sprintf( _n( '%d lead has had no reply after a reminder', '%d leads have had no reply after a reminder', $count, 'adaptive-customer-engagement' ), $count ), "These were sent to a salesperson, who was reminded, and are still not marked as contacted:\n\n" . implode( "\n\n", $lines ) . "\n\nOpen them: " . admin_url( 'admin.php?page=adaptive-customer-engagement-leads' ) ) ) {
 					++$done['emails'];
 				}
 				$ids = implode( ',', array_map( 'intval', wp_list_pluck( $late, 'id' ) ) );

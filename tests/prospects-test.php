@@ -103,7 +103,7 @@ try {
 	ob_start();
 	( new DashboardWidgets() )->render_prospects();
 	$html = ob_get_clean();
-	$check( 'the widget escapes names, shows the reason and the credit', false === strpos( $html, '<b>' ) && false !== strpos( $html, 'A dated fact' ) && false !== strpos( $html, 'ZZ credit line' ) && false !== strpos( $html, 'ace_tab=prospects' ) );
+	$check( 'the widget escapes names, shows the reason and the credit', false === strpos( $html, '<b>' ) && false !== strpos( $html, 'A dated fact' ) && false !== strpos( $html, 'ZZ credit line' ) && false !== strpos( $html, 'adaptive-customer-engagement-prospects' ) );
 	$reply = new WP_Error( 'x', 'The source is away.' );
 	$pick();
 	$page = $fresh();

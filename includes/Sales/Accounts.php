@@ -411,6 +411,7 @@ final class Accounts {
 			'contacts' => array_slice( $contacts, 0, 30 ),
 			'history'  => ( new Timeline() )->for_companies( $members, array_filter( array_column( $contacts, 'email' ) ) ),
 			'people'   => $this->people(),
+			'profile'  => BusinessData::for_companies( $members ),
 		) + $this->standing( $members, $rows );
 	}
 

@@ -21,6 +21,7 @@ final class Privacy {
 			'callback' => array( $this, 'export_forms' ),
 		);
 		$exporters['ace-engagement-business-addresses'] = array( 'exporter_friendly_name' => __( 'Customer Engagement captured addresses', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'export_addresses' ) );
+		$exporters['ace-engagement-leads'] = array( 'exporter_friendly_name' => __( 'Customer Engagement sales leads', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'export_leads' ) );
 		return $exporters;
 	}
 
@@ -31,7 +32,31 @@ final class Privacy {
 			'callback' => array( $this, 'erase_forms' ),
 		);
 		$erasers['ace-engagement-business-addresses'] = array( 'eraser_friendly_name' => __( 'Customer Engagement captured addresses', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'erase_addresses' ) );
+		$erasers['ace-engagement-leads'] = array( 'eraser_friendly_name' => __( 'Customer Engagement sales leads', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'erase_leads' ) );
 		return $erasers;
+	}
+
+	/** Export sales leads made from this person's enquiries and orders. */
+	public function export_leads( string $email, int $page = 1 ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, created_at, contact_name, contact_email, contact_phone, contact_company, postcode, summary FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE contact_email = %s ORDER BY id LIMIT 100 OFFSET %d', sanitize_email( $email ), ( max( 1, $page ) - 1 ) * 100 ), ARRAY_A ) ?: array();
+		$names = array( 'created_at' => __( 'Received', 'adaptive-customer-engagement' ), 'contact_name' => __( 'Name', 'adaptive-customer-engagement' ), 'contact_email' => __( 'Email', 'adaptive-customer-engagement' ), 'contact_phone' => __( 'Phone', 'adaptive-customer-engagement' ), 'contact_company' => __( 'Company', 'adaptive-customer-engagement' ), 'postcode' => __( 'Postcode', 'adaptive-customer-engagement' ), 'summary' => __( 'Summary', 'adaptive-customer-engagement' ) );
+		$data  = array();
+		foreach ( $rows as $row ) {
+			$items = array();
+			foreach ( $names as $key => $name ) {
+				$items[] = array( 'name' => $name, 'value' => (string) $row[ $key ] );
+			}
+			$data[] = array( 'group_id' => 'ace-engagement-leads', 'group_label' => __( 'Customer Engagement sales leads', 'adaptive-customer-engagement' ), 'item_id' => 'ace-engagement-lead-' . $row['id'], 'data' => $items );
+		}
+		return array( 'data' => $data, 'done' => count( $rows ) < 100 );
+	}
+
+	/** Remove sales leads made from this person's enquiries and orders. */
+	public function erase_leads( string $email, int $page = 1 ): array {
+		global $wpdb;
+		$gone = sanitize_email( $email ) ? (int) $wpdb->delete( Schema::table_name( 'sales_leads' ), array( 'contact_email' => sanitize_email( $email ) ) ) : 0;
+		return array( 'items_removed' => $gone > 0, 'items_retained' => false, 'messages' => array(), 'done' => true );
 	}
 
 	/** Export copies tied to the requesting form or order contact. */

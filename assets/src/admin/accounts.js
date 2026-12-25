@@ -2,6 +2,7 @@
 import { Button, Card, CardBody, Notice, SelectControl, Spinner, TextControl } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { Profile } from './business';
 import { History, when } from './history';
 
 const TD = 'adaptive-customer-engagement';
@@ -84,6 +85,12 @@ function Account( { id, request, companyUrl, back } ) {
 									</li>
 								) ) }
 							</ul>
+						</CardBody></Card>
+					) }
+					{ one.profile && (
+						<Card><CardBody>
+							<h3>{ __( 'Business details', TD ) }</h3>
+							<Profile profile={ one.profile } />
 						</CardBody></Card>
 					) }
 					{ one.contacts.length > 0 && (

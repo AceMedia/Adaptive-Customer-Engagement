@@ -135,6 +135,7 @@ final class Plugin {
 		( new \ACE\AdaptiveCustomerEngagement\Sales\LeadRouter() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Webhooks() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Reminders() )->register();
+		( new \ACE\AdaptiveCustomerEngagement\Sales\BusinessData() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Report() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\RepWorkspace() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Admin\DashboardWidgets() )->register();
@@ -152,6 +153,7 @@ final class Plugin {
 		( new FormCaptureService( $form_submissions, $session_repository, $company_repository, $ip_company_memory ) )->register();
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'ace-engagement import-ace-entries', array( AceEntriesImporter::class, 'cli' ) );
+			\WP_CLI::add_command( 'ace-engagement import-history', array( \ACE\AdaptiveCustomerEngagement\Sales\History::class, 'cli' ) );
 			\WP_CLI::add_command( 'ace basket-recovery', BasketRecoveryCli::class );
 		}
 		( new WooOrderCaptureService( $session_repository, $company_repository, $ip_company_memory, $privacy ) )->register();

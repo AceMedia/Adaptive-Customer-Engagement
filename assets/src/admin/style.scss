@@ -1737,3 +1737,18 @@ body.ace-sales-resizing { cursor: col-resize; user-select: none; }
 	summary { cursor: pointer; }
 	details ul { margin: 6px 0 0 18px; list-style: disc; }
 }
+
+.ace-business {
+	&__tiles, &__grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+	&__grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+	&__tiles strong { display: block; font-size: 28px; line-height: 1.2; }
+	&__tiles span { color: #50575e; }
+	&__go { display: flex; flex-wrap: wrap; gap: 8px; }
+	&__bars { list-style: none; margin: 0; padding: 0; }
+	&__bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; margin: 0 0 10px; }
+	&__bars span { overflow-wrap: anywhere; }
+	&__bars i { grid-column: 1 / -1; height: 6px; min-width: 2px; border-radius: 3px; background: #2271b1; }
+	&__facts { display: grid; gap: 12px 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); margin: 0; }
+	&__facts dt { color: #50575e; }
+	&__facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+}

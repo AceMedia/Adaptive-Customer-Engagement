@@ -49,7 +49,14 @@ final class Prospects {
 	/** @return array{reasons:array<string,array>,types:array<int,string>,where:string,areas:array<int,string>} */
 	public static function settings(): array {
 		$saved = get_option( self::OPTION );
-		return array_merge( array( 'reasons' => array(), 'types' => array(), 'where' => 'territories', 'areas' => array() ), is_array( $saved ) ? $saved : array() );
+		if ( ! is_array( $saved ) ) {
+			// Until someone chooses, start with what the source suggests, so there is something to look at.
+			$saved = (array) ( self::source()['start'] ?? array() );
+			if ( $saved && ! ( new SalesRepository() )->territories() ) {
+				$saved['where'] = 'everywhere';
+			}
+		}
+		return array_merge( array( 'reasons' => array(), 'types' => array(), 'where' => 'territories', 'areas' => array() ), $saved );
 	}
 
 	public static function save_settings( array $data ): array {

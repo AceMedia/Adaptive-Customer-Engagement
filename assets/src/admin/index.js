@@ -8,6 +8,7 @@ import { render } from '@wordpress/element';
 import './style.scss';
 
 const AccountsView = lazy(() => import(/* webpackChunkName: "admin-accounts" */ './accounts'));
+const BusinessView = lazy(() => import(/* webpackChunkName: "admin-business" */ './business'));
 const InsightView = lazy(() => import(/* webpackChunkName: "admin-insight" */ './insight'));
 const SalesView = lazy(() => import(/* webpackChunkName: "admin-sales" */ './sales'));
 
@@ -92,8 +93,12 @@ const NAV_GROUPS = [
 		items: ['dashboard'],
 	},
 	{
+		label: __('Sales', 'adaptive-customer-engagement'),
+		items: ['leads', 'prospects', 'business-data', 'accounts', 'sales'],
+	},
+	{
 		label: __('Reporting', 'adaptive-customer-engagement'),
-		items: ['sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms', 'accounts', 'sales'],
+		items: ['sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms'],
 	},
 	{
 		label: __('Setup', 'adaptive-customer-engagement'),
@@ -145,6 +150,21 @@ const PAGE_META = {
 		title: __('Forms', 'adaptive-customer-engagement'),
 		icon: 'feedback',
 		description: __('Review captured form submissions with the declared contact details, the linked session journey, and the confirmed company behind each enquiry.', 'adaptive-customer-engagement'),
+	},
+	leads: {
+		title: __('Leads', 'adaptive-customer-engagement'),
+		icon: 'megaphone',
+		description: __('Everyone waiting for a reply, on a list and on the map, ready to be given to a salesperson.', 'adaptive-customer-engagement'),
+	},
+	prospects: {
+		title: __('Prospects', 'adaptive-customer-engagement'),
+		icon: 'search',
+		description: __('Businesses that have not been in touch but look worth contacting, with the reason for each.', 'adaptive-customer-engagement'),
+	},
+	'business-data': {
+		title: __('Business data', 'adaptive-customer-engagement'),
+		icon: 'chart-pie',
+		description: __('Who your customers are: their industries, size and location, and how much of your past activity is on record.', 'adaptive-customer-engagement'),
 	},
 	sales: {
 		title: __('Sales territories', 'adaptive-customer-engagement'),
@@ -6608,7 +6628,10 @@ function App() {
 		};
 	}, []);
 
-	const screenOrder = ['dashboard', 'sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms', 'accounts', 'sales', 'numbers', 'settings', 'privacy', 'enrichment', 'amazon-connect', 'ai-agent', 'import-export'];
+	const screenOrder = ['dashboard', 'sessions', 'companies', 'insight', 'commerce', 'calls', 'chats', 'forms', 'accounts', 'business-data', 'sales', 'numbers', 'settings', 'privacy', 'enrichment', 'amazon-connect', 'ai-agent', 'import-export'];
+	// Leads, prospects and territories share one screen and its map.
+	const mounted = (section) => (['leads', 'prospects'].includes(section) ? 'sales' : section);
+	const shown = mounted(page);
 	const hideHero = (
 		(page === 'chats' && !!route?.params?.get('ace_chat'))
 		|| (page === 'sessions' && !!route?.params?.get('ace_session'))
@@ -6626,7 +6649,8 @@ function App() {
 		chats: createElement(ChatsView, { active: page === 'chats', route }),
 		forms: createElement(FormsView, { active: page === 'forms' }),
 		accounts: createElement(Suspense, { fallback: createElement(Spinner) }, createElement(AccountsView, { active: page === 'accounts', account: page === 'accounts' ? Number(route?.params?.get('ace_account')) || 0 : 0, request, Table: DataTable, companyUrl: (id) => getAdminPageUrl('companies', { ace_company: id }), accountUrl: (id) => getAdminPageUrl('accounts', { ace_account: id }), openAccount: (id) => navigateToAdminPage('accounts', id ? { ace_account: id } : {}) })),
-		sales: createElement(Suspense, { fallback: createElement(Spinner) }, createElement(SalesView, { active: page === 'sales', openAccount: (id) => navigateToAdminPage('accounts', { ace_account: id }) })),
+		'business-data': createElement(Suspense, { fallback: createElement(Spinner) }, createElement(BusinessView, { active: page === 'business-data', request, pageUrl: getAdminPageUrl, canProspect: !(config.hiddenPages || []).includes('prospects') })),
+		sales: createElement(Suspense, { fallback: createElement(Spinner) }, createElement(SalesView, { active: shown === 'sales', page, goTo: navigateToAdminPage, openAccount: (id) => navigateToAdminPage('accounts', { ace_account: id }) })),
 		numbers: createElement(NumbersView, { active: page === 'numbers', route }),
 		settings: createElement(SettingsView, { section: 'settings', active: page === 'settings' }),
 		privacy: createElement(SettingsView, { section: 'privacy', active: page === 'privacy' }),
@@ -6645,11 +6669,11 @@ function App() {
 			onDismissAlert: (id) => setHandoverAlerts((current) => current.filter((item) => item.id !== id)),
 		},
 		screenOrder.map((section) =>
-			visited.includes(section)
-				? createElement(ScreenMount, { key: section, active: page === section }, screenMap[section])
+			visited.map(mounted).includes(section)
+				? createElement(ScreenMount, { key: section, active: shown === section }, screenMap[section])
 				: null
 		),
-		!screenMap[page] && createElement(PlaceholderView, { title: __('Adaptive Customer Engagement', 'adaptive-customer-engagement'), message: __('This screen is not built yet.', 'adaptive-customer-engagement') })
+		!screenMap[shown] && createElement(PlaceholderView, { title: __('Adaptive Customer Engagement', 'adaptive-customer-engagement'), message: __('This screen is not built yet.', 'adaptive-customer-engagement') })
 	);
 }
 

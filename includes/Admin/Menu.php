@@ -19,7 +19,7 @@ final class Menu {
 	 * Pages that change configuration, kept to administrators. Everything else is
 	 * reporting and chat, which shop managers can see.
 	 */
-	private const ADMIN_ONLY_PAGES = array( 'accounts', 'sales', 'numbers', 'enrichment', 'amazon-connect', 'ai-agent', 'privacy', 'settings' );
+	private const ADMIN_ONLY_PAGES = array( 'accounts', 'leads', 'prospects', 'business-data', 'sales', 'numbers', 'enrichment', 'amazon-connect', 'ai-agent', 'privacy', 'settings' );
 
 	/**
 	 * Registered page hooks.
@@ -54,6 +54,9 @@ final class Menu {
 			'calls'          => __( 'Calls', 'adaptive-customer-engagement' ),
 			'forms'          => __( 'Forms', 'adaptive-customer-engagement' ),
 			'accounts'       => __( 'Company Accounts', 'adaptive-customer-engagement' ),
+			'leads'          => __( 'Leads', 'adaptive-customer-engagement' ),
+			'prospects'      => __( 'Prospects', 'adaptive-customer-engagement' ),
+			'business-data'  => __( 'Business Data', 'adaptive-customer-engagement' ),
 			'sales'          => __( 'Sales Territories', 'adaptive-customer-engagement' ),
 			'numbers'        => __( 'Phone Numbers', 'adaptive-customer-engagement' ),
 			'enrichment'     => __( 'Enrichment', 'adaptive-customer-engagement' ),
@@ -62,6 +65,10 @@ final class Menu {
 			'privacy'        => __( 'Privacy', 'adaptive-customer-engagement' ),
 			'settings'       => __( 'Settings', 'adaptive-customer-engagement' ),
 		);
+
+		if ( ! \ACE\AdaptiveCustomerEngagement\Sales\Prospects::source() ) {
+			unset( $pages['prospects'] );
+		}
 
 		$top_slug                = self::TOP_LEVEL_SLUG;
 		$this->hooks['dashboard'] = add_menu_page(
@@ -144,7 +151,7 @@ final class Menu {
 					 */
 					'wooActive'       => class_exists( 'WooCommerce' ),
 					'showSampleTools' => (bool) apply_filters( 'ace_show_sample_data_tools', false ),
-					'hiddenPages'     => current_user_can( Capabilities::MANAGE ) ? array() : self::ADMIN_ONLY_PAGES,
+					'hiddenPages'     => current_user_can( Capabilities::MANAGE ) ? ( \ACE\AdaptiveCustomerEngagement\Sales\Prospects::source() ? array() : array( 'prospects' ) ) : self::ADMIN_ONLY_PAGES,
 				)
 			),
 			'before'
