@@ -456,6 +456,7 @@ const REASONS = {
 	repeat_views: __( 'Repeat product views', TD ),
 	past_record: __( 'Added from past records', TD ),
 	unpaid_order: __( 'Started an order but did not pay', TD ),
+	has_link: __( 'Mentions a web address, so check it is not a sales pitch', TD ),
 	ordered_since: __( 'Has ordered since', TD ),
 	place_order: __( 'Postcode taken from their order', TD ),
 	place_company: __( 'Postcode is the company’s registered office', TD ),

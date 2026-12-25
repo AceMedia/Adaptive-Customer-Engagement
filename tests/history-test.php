@@ -46,7 +46,8 @@ try {
 	$put( 'old', 900, array( 'company' => 'ZZ Old Ltd', 'city' => 'York', 'country' => 'United Kingdom', 'your-message' => 'Hello' ) );
 	$put( 'abroad', 30, array( 'company' => 'ZZ Abroad GmbH', 'city' => 'York', 'country' => 'Germany', 'your-message' => 'Hello' ) );
 	$put( 'office', 30, array( 'company' => 'ZZ Office Ltd', 'city' => 'London', 'country' => 'UK', 'your-message' => 'Hello' ) );
-	$put( 'junk', 30, array( 'company' => 'ZZ', 'your-message' => 'Buy now https://spam.example' ) );
+	$put( 'junk', 30, array( 'company' => 'ZZ', 'your-message' => 'Buy now <a href="https://spam.example">here</a>' ) );
+	$put( 'council', 40, array( 'company' => 'ZZ Bishop&#039;s Council', 'your-message' => 'Bins and&#047;or lids. See https://council.example' ) );
 	$put( 'flagged', 30, array( 'company' => 'ZZ', 'your-message' => 'Hello' ), 'spam' );
 
 	$history = new History();
@@ -63,6 +64,8 @@ try {
 	$abroad = $get( 'abroad' );
 	$check( 'an enquiry from abroad is not placed in a UK town', $abroad && '' === $abroad[0]['postcode'] );
 	$check( 'spam is left out', ! $get( 'junk' ) && ! $get( 'flagged' ) );
+	$council = $get( 'council' );
+	$check( 'one that mentions a web address comes in, labelled, with codes tidied', $council && false !== strpos( $council[0]['reasons'], 'has_link' ) && "ZZ Bishop's Council" === $council[0]['contact_company'] && false !== strpos( $council[0]['summary'], 'and/or' ) );
 	$again = $history->run( true );
 	$check( 'running again adds nothing', 0 === $again['enquiries'] + $again['unpaid_orders'] );
 

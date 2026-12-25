@@ -88,6 +88,9 @@ final class History {
 			if ( $bought && $bought['last'] >= $one['created_at'] ) {
 				$reasons[] = 'ordered_since';
 			}
+			if ( ! empty( $one['link'] ) ) {
+				$reasons[] = 'has_link';
+			}
 			$postcode = $one['postcode'];
 			if ( '' === $postcode && $bought && '' !== $bought['postcode'] ) {
 				$postcode  = $bought['postcode'];
@@ -185,6 +188,10 @@ final class History {
 		return $done;
 	}
 
+	private static function plain( string $text ): string {
+		return html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	}
+
 	/** @return array<int,array<string,mixed>> */
 	private function enquiries( array &$out ): array {
 		global $wpdb;
@@ -197,10 +204,12 @@ final class History {
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		foreach ( $wpdb->get_results( "SELECT e.id, e.status, e.data, e.contact_email, e.contact_name, e.created_at, f.name AS form FROM {$table} e LEFT JOIN {$wpdb->prefix}ace_forms f ON f.form_id = e.form_id", ARRAY_A ) ?: array() as $row ) {
 			$fields  = (array) json_decode( (string) $row['data'], true );
+			// Older form plugins saved apostrophes and slashes as codes, such as &#039;.
+			array_walk_recursive( $fields, static function ( &$value ) { $value = is_string( $value ) ? self::plain( $value ) : $value; } );
 			$contact = LeadClassifier::contact_from_fields( $fields );
 			$email   = sanitize_email( $row['contact_email'] ?: $contact['email'] );
-			$name    = trim( $row['contact_name'] ?: $contact['name'] );
-			$junk    = 'spam' === $row['status'] || preg_match( '#https?://|www\.|</?a\b|\p{Cyrillic}|\p{Han}#iu', $contact['text'] ) || preg_match( '/^test\b|\btest$/i', $name . ' ' . $contact['company'] );
+			$name    = trim( self::plain( (string) $row['contact_name'] ) ?: $contact['name'] );
+			$junk    = 'spam' === $row['status'] || preg_match( '#</?a\b|\p{Cyrillic}|\p{Han}#iu', $contact['text'] ) || preg_match( '/^test\b|\btest$/i', $name . ' ' . $contact['company'] );
 			if ( $junk || ( '' === $email && '' === $contact['phone'] ) || ( '' !== $own && $own === strtolower( substr( strrchr( $email, '@' ) ?: '', 1 ) ) ) ) {
 				++$out['left_out'];
 				continue;
@@ -230,6 +239,7 @@ final class History {
 				'town'            => $town,
 				'uk'              => $uk,
 				'text'            => $contact['text'],
+				'link'            => (bool) preg_match( '#https?://|www\.#i', $contact['text'] ),
 				'summary'         => sanitize_textarea_field( trim( ( $form ? $form . ': ' : '' ) . wp_html_excerpt( $contact['text'], 400, '…' ) ) ),
 				'items'           => 0,
 				'total'           => 0,
