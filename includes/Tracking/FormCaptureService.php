@@ -205,6 +205,9 @@ final class FormCaptureService {
 			if ( is_array( $session ) && 'confirmed' !== (string) ( $session['company_confidence'] ?? '' ) ) {
 				$this->sessions->assign_company( (int) $session['id'], (int) $company['id'], 'confirmed' );
 			}
+			if ( is_array( $session ) ) {
+				ConsentDisclosure::declare_business( 'form', (string) $submission_id, ( new Privacy() )->get_client_ip(), $contact['company'], $this->business_domain( $contact['email'] ), $contact['name'], array_intersect_key( $address ?? array(), array_flip( array( 'city', 'postcode', 'country_code' ) ) ) );
+			}
 		}
 
 		if ( is_array( $session ) && ! empty( $session['ip_hash'] ) && $this->has_identity( $contact ) ) {

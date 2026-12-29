@@ -207,6 +207,35 @@ final class EnrichmentService {
 	}
 
 	/**
+	 * Note that a business visited, for a visitor who has not accepted cookies. Only the business is
+	 * kept: no session, page, address or cached answer. A provider has to support this kind of lookup.
+	 *
+	 * @param string $ip IP address, used for this one lookup.
+	 * @return bool Whether a business was recognised.
+	 */
+	public function note_business( string $ip ): bool {
+		$provider = $this->providers->get_active_provider();
+
+		if ( ! $provider->is_configured() || ! method_exists( $provider, 'lookup_without_consent' ) || $this->privacy->is_private_ip( $ip ) ) {
+			return false;
+		}
+		$result = $provider->lookup_without_consent( $ip );
+		if ( ! $result instanceof EnrichmentResult || $result->is_error() ) {
+			return false;
+		}
+		$result = $this->augment( $result, $ip );
+		if ( ! in_array( $result->confidence, array( 'likely', 'confirmed' ), true ) || $result->is_hosting || $result->is_vpn ) {
+			return false;
+		}
+		$company = $this->companies->create_or_touch_from_result( $result );
+		if ( ! is_array( $company ) ) {
+			return false;
+		}
+		$this->companies->increment_session_totals( (int) $company['id'], 0 );
+		return true;
+	}
+
+	/**
 	 * Run an enrichment test lookup.
 	 *
 	 * @param string $ip IP address.

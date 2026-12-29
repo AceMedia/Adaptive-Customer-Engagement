@@ -564,6 +564,27 @@ function MatchEvidence( { lead, review, label, busy, when, onVerdict } ) {
 	);
 }
 
+/** The rules for contacting a business that has not been in touch, and a line saying where it was found. */
+function ContactGuide( { guide } ) {
+	const [ copied, setCopied ] = useState( false );
+	const copy = async () => {
+		try {
+			await navigator.clipboard.writeText( guide.line );
+			setCopied( true );
+		} catch ( failure ) {
+			setCopied( false );
+		}
+	};
+	return (
+		<details className="ace-sales__history">
+			<summary>{ __( 'Before you contact them', TD ) }</summary>
+			<ul className="ace-sales__facts">{ guide.rules.map( ( rule ) => <li key={ rule }>{ rule }</li> ) }</ul>
+			<TextareaControl __nextHasNoMarginBottom hidden={ ! guide.line } readOnly rows={ 7 } label={ __( 'Put this in your first message', TD ) } value={ guide.line } onChange={ () => {} } />
+			<Button variant="secondary" onClick={ copy }>{ copied ? __( 'Copied', TD ) : __( 'Copy', TD ) }</Button>
+		</details>
+	);
+}
+
 /** What to look for: where, which kinds of business, and what makes one worth contacting. */
 function ProspectChoices( { setup, hasTerritories, busy, onSave, onCancel } ) {
 	const { choices } = setup;
@@ -630,6 +651,16 @@ function ProspectChoices( { setup, hasTerritories, busy, onSave, onCancel } ) {
 					</div>
 				</fieldset>
 			) }
+			<fieldset>
+				<legend>{ __( 'Contacting them', TD ) }</legend>
+				<CheckboxControl __nextHasNoMarginBottom label={ __( 'Show the contact rules and a line saying where we found them', TD ) } help={ __( 'Appears on each business once both boxes below are filled in. A guide for your team, not legal advice.', TD ) } checked={ !! draft.contact?.on } onChange={ ( on ) => setDraft( { ...draft, contact: { ...draft.contact, on } } ) } />
+				{ draft.contact?.on && (
+					<>
+						<TextControl __nextHasNoMarginBottom label={ __( 'Your postal address', TD ) } value={ draft.contact.address || '' } onChange={ ( address ) => setDraft( { ...draft, contact: { ...draft.contact, address } } ) } />
+						<TextControl __nextHasNoMarginBottom type="url" label={ __( 'Link to your privacy policy', TD ) } value={ draft.contact.privacy_url || '' } onChange={ ( url ) => setDraft( { ...draft, contact: { ...draft.contact, privacy_url: url } } ) } />
+					</>
+				) }
+			</fieldset>
 			{ setup.set_aside.length > 0 && (
 				<details>
 					<summary>{ sprintf( /* translators: %d: number of businesses */ __( 'Set aside (%d)', TD ), setup.set_aside.length ) }</summary>
@@ -730,7 +761,7 @@ function ProspectsPanel( { hasTerritories, chosen, onPlaces } ) {
 			{ list?.state === 'error' && <Notice status="warning" isDismissible={ false }>{ list.message }</Notice> }
 			{ done && (
 				<p role="status">
-					{ sprintf( done.status === 'lead' ? /* translators: %s: business name */ __( '%s is now in Leads.', TD ) : /* translators: %s: business name */ __( '%s has been set aside.', TD ), done.item.name ) }{ ' ' }
+					{ sprintf( done.status === 'blocked' ? /* translators: %s: business name */ __( '%s will not be suggested again.', TD ) : done.status === 'lead' ? /* translators: %s: business name */ __( '%s is now in Leads.', TD ) : /* translators: %s: business name */ __( '%s has been set aside.', TD ), done.item.name ) }{ ' ' }
 					{ done.status === 'dismissed' && <Button variant="link" disabled={ busy } onClick={ undo }>{ __( 'Undo', TD ) }</Button> }
 				</p>
 			) }
@@ -744,9 +775,11 @@ function ProspectsPanel( { hasTerritories, chosen, onPlaces } ) {
 						{ item.known && <span className="ace-sales__badge">{ item.known === 'lead' ? __( 'Same name as a lead', TD ) : __( 'Same name as a visitor', TD ) }</span> }
 						<span className="ace-sales__hint">{ [ item.type, item.address, item.postcode ].filter( Boolean ).join( ' · ' ) }</span>
 						<ul className="ace-sales__facts">{ item.reasons.map( ( reason ) => <li key={ reason }>{ reason }</li> ) }</ul>
+						{ item.contact && <ContactGuide guide={ item.contact } /> }
 						<div className="ace-sales__actions">
 							<Button variant="primary" disabled={ busy } onClick={ () => mark( item, 'lead' ) }>{ __( 'Add to leads', TD ) }</Button>
 							<Button variant="secondary" disabled={ busy } onClick={ () => mark( item, 'dismissed' ) }>{ __( 'Set aside', TD ) }</Button>
+							<Button variant="tertiary" isDestructive disabled={ busy } onClick={ () => window.confirm( sprintf( /* translators: %s: business name */ __( 'Never suggest %s again? This cannot be undone.', TD ), item.name ) ) && mark( item, 'blocked' ) }>{ __( 'Do not contact', TD ) }</Button>
 							{ item.url && <Button variant="link" href={ item.url } target="_blank" rel="noreferrer noopener" aria-label={ sprintf( /* translators: %s: business name */ __( 'Read the notice from %s (opens in a new tab)', TD ), item.name ) }>{ __( 'Read the notice', TD ) }</Button> }
 							<Button variant="link" href={ `https://www.google.com/search?q=${ encodeURIComponent( `${ item.name } ${ item.postcode }` ) }` } target="_blank" rel="noreferrer noopener" aria-label={ sprintf( /* translators: %s: business name */ __( 'Search the web for %s (opens in a new tab)', TD ), item.name ) }>{ __( 'Search the web', TD ) }</Button>
 						</div>
@@ -1025,6 +1058,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 							<span>{ [ lead.contact_name, lead.contact_email, lead.contact_phone ].filter( Boolean ).join( ' · ' ) }</span>
 							<span>{ [ lead.item_count > 0 && sprintf( /* translators: %d: items */ __( '%d items', TD ), lead.item_count ), Number( lead.order_total ) > 0 && Number( lead.order_total ).toLocaleString( undefined, { style: 'currency', currency: 'GBP' } ) ].filter( Boolean ).join( ' · ' ) }</span>
 							{ lead.summary && <span>{ lead.summary }</span> }
+							{ lead.contact_guide && <ContactGuide guide={ lead.contact_guide } /> }
 							<span>{ lead.reasons.map( ( reason ) => REASONS[ reason ] || reason ).join( ', ' ) }{ Number( lead.website_introduction ) ? ` · ${ __( 'Website introduction', TD ) }` : '' }{ Number( lead.existing_client ) ? ` · ${ __( 'Existing customer', TD ) }` : '' }</span>
 							<SelectControl
 								__nextHasNoMarginBottom
@@ -1049,6 +1083,7 @@ function LeadsPanel( { people, groups, brands, territories = [], defaults, webho
 								<Button variant="secondary" disabled={ isSaving || ! note.trim() } onClick={ () => update( lead.id, { note }, __( 'Note saved.', TD ) ) }>{ __( 'Save note', TD ) }</Button>
 								{ lead.outcome !== 'won' && <Button variant="secondary" disabled={ isSaving } onClick={ () => update( lead.id, { outcome: 'won', note }, __( 'Marked as won.', TD ) ) }>{ __( 'Won', TD ) }</Button> }
 								{ lead.outcome !== 'lost' && <Button variant="secondary" disabled={ isSaving } onClick={ () => update( lead.id, { outcome: 'lost', note }, __( 'Marked as lost.', TD ) ) }>{ __( 'Lost', TD ) }</Button> }
+								{ lead.source === 'prospect' && lead.outcome !== 'lost' && <Button variant="tertiary" isDestructive disabled={ isSaving } onClick={ () => window.confirm( sprintf( /* translators: %s: business name */ __( 'Never suggest %s again? This cannot be undone.', TD ), lead.contact_company ) ) && update( lead.id, { do_not_contact: true }, __( 'Closed. This business will not be suggested again.', TD ) ) }>{ __( 'Do not contact', TD ) }</Button> }
 								{ lead.status === 'closed' && <Button variant="tertiary" disabled={ isSaving } onClick={ () => update( lead.id, { status: 'contacted' }, __( 'Lead reopened.', TD ) ) }>{ __( 'Reopen', TD ) }</Button> }
 								{ openAccount && ( Number( lead.company_id ) > 0 || lead.contact_company ) && <Button variant="link" disabled={ isSaving } onClick={ () => toAccount( lead ) }>{ Number( lead.company_id ) > 0 ? __( 'Company account', TD ) : __( 'Start a company account', TD ) }</Button> }
 								{ lead.order_url && <Button variant="link" href={ lead.order_url }>{ __( 'Open order', TD ) }</Button> }

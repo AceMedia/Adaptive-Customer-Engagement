@@ -82,6 +82,9 @@ Yes. Set an address under Sales territories, Leads, Lead settings and each new l
 == Changelog ==
 
 = Unreleased =
+* New, off by default: when a visitor does not accept cookies, look up only which business the connection belongs to, with no cookie, page history or stored address, and an opt-out button for the privacy page. It works only where the banner's regional rules allow it, and never in the EU.
+* Visitor tracking and business lookups now wait for the site's cookie banner (Adaptive Consent Engine, CookieYes or any WP Consent API banner) and stop when consent is withdrawn. The server refuses visits sent without it. A site with no banner records no visits until it has one, or says it handles consent itself.
+* What the plugin stores is listed for the cookie banner and the WP Consent API, with suggested privacy policy wording in the WordPress policy guide.
 * Provider keys: a site's own Companies House key now confirms UK companies on the register, and its own Google Places key still comes first. Without a key, an add-on can search instead (`ace_places_search`), and learns what the site confirms (`ace_companies_confirmed`). Keys are never passed on.
 * Suggested businesses can be switched off for a site: `wp option update ace_sales_prospects_switch off`. A public dev. site can opt in to lookups: `wp option update ace_dev_site_lookups yes`.
 * People on each company account: who they are, their role, where they came from and when. Add someone by hand or set a role. Covered by the personal data export and erase tools.

@@ -5687,6 +5687,24 @@ function SettingsView({ section = 'settings', active }) {
 				createElement(ToggleControl, { label: __('Track download events', 'adaptive-customer-engagement'), checked: !!settings.tracking.track_downloads, onChange: (next) => setTracking({ track_downloads: next }) }),
 				createElement(ToggleControl, { label: __('Track native form submissions', 'adaptive-customer-engagement'), checked: !!settings.tracking.track_forms, onChange: (next) => setTracking({ track_forms: next }) }),
 				createElement(ToggleControl, { label: __('Ignore logged-in admins', 'adaptive-customer-engagement'), checked: !!settings.tracking.ignore_logged_in_admins, onChange: (next) => setTracking({ ignore_logged_in_admins: next }) }),
+				createElement(SelectControl, {
+					label: __('Visitor consent', 'adaptive-customer-engagement'),
+					value: settings.tracking.consent || 'banner',
+					options: [
+						{ label: __('Wait for the cookie banner', 'adaptive-customer-engagement'), value: 'banner' },
+						{ label: __('This site handles consent itself', 'adaptive-customer-engagement'), value: 'site' },
+					],
+					onChange: (next) => setTracking({ consent: next }),
+					help: (settings.tracking.consent || 'banner') === 'banner' && !config.hasConsentBanner
+						? __('No cookie banner was found, so no visits are being recorded. Add one that supports the WP Consent API.', 'adaptive-customer-engagement')
+						: __('Visits are recorded, and businesses looked up, only after a visitor accepts analytics cookies. The chat still works without.', 'adaptive-customer-engagement'),
+				}),
+				createElement(ToggleControl, {
+					label: __('Look up the business when cookies are refused', 'adaptive-customer-engagement'),
+					checked: settings.tracking.without_consent === 'business',
+					onChange: (next) => setTracking({ without_consent: next ? 'business' : 'off' }),
+					help: __('Works only in places your cookie banner marks as “business” in its regional rules, and never in the EU. One lookup a day for each connection, and only the business is kept: no cookie, pages or IP address. In the UK you need a written legitimate interests assessment, a line in your privacy policy and the [ace_lookup_opt_out] button on that page first. Take advice before switching this on.', 'adaptive-customer-engagement'),
+				}),
 				createElement(ToggleControl, { label: __('Respect Do Not Track', 'adaptive-customer-engagement'), checked: !!settings.tracking.respect_dnt, onChange: (next) => setTracking({ respect_dnt: next }) }),
 			)),
 			createElement(SettingsPanel, {

@@ -33,6 +33,8 @@ final class Settings {
 				'session_lifetime_minutes' => 30,
 				'visitor_lifetime_days'    => 90,
 				'respect_dnt'              => true,
+				'consent'                  => 'banner', // "site" when the site itself holds this plugin back until visitors agree.
+				'without_consent'          => 'off', // "business" looks up the business alone, with no cookie, history or address kept.
 				'ignore_logged_in_admins'  => true,
 				'call_track_selectors'     => array( '.ace-track-call', 'a[href^="tel:"]' ),
 			),
@@ -415,6 +417,8 @@ final class Settings {
 				'visitor_cookie_name'      => sanitize_key( $tracking['visitor_cookie_name'] ?? $defaults['tracking']['visitor_cookie_name'] ),
 				'session_lifetime_minutes' => max( 5, absint( $tracking['session_lifetime_minutes'] ?? $defaults['tracking']['session_lifetime_minutes'] ) ),
 				'visitor_lifetime_days'    => max( 1, absint( $tracking['visitor_lifetime_days'] ?? $defaults['tracking']['visitor_lifetime_days'] ) ),
+				'consent'                  => 'site' === ( $tracking['consent'] ?? $defaults['tracking']['consent'] ) ? 'site' : 'banner',
+				'without_consent'          => 'business' === ( $tracking['without_consent'] ?? $defaults['tracking']['without_consent'] ) ? 'business' : 'off',
 				'respect_dnt'              => rest_sanitize_boolean( $tracking['respect_dnt'] ?? $defaults['tracking']['respect_dnt'] ),
 				'ignore_logged_in_admins'  => rest_sanitize_boolean( $tracking['ignore_logged_in_admins'] ?? $defaults['tracking']['ignore_logged_in_admins'] ),
 				'call_track_selectors'     => array_values(

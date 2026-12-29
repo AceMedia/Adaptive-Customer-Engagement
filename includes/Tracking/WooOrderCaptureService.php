@@ -154,6 +154,27 @@ final class WooOrderCaptureService {
 			$this->sessions->assign_company( (int) $session['id'], (int) $company_row['id'], 'confirmed' );
 		}
 
+		// A session exists only when the visitor agreed to tracking. Without one, the order is kept but its
+		// address is not used to recognise the business on later visits.
+		if ( ! is_array( $session ) ) {
+			return;
+		}
+
+		ConsentDisclosure::declare_business(
+			'order',
+			(string) $order->get_id(),
+			(string) $order->get_customer_ip_address(),
+			$company,
+			$domain,
+			$name,
+			array(
+				// Not the street line: people type names and notes into it.
+				'city'         => (string) $order->get_billing_city(),
+				'postcode'     => (string) $order->get_billing_postcode(),
+				'country_code' => (string) $order->get_billing_country(),
+			)
+		);
+
 		$ip_hash = $this->privacy->hash_ip( (string) $order->get_customer_ip_address() );
 
 		if ( '' === $ip_hash && is_array( $session ) && ! empty( $session['ip_hash'] ) ) {

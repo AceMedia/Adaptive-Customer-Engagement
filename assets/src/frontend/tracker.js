@@ -1,7 +1,9 @@
 import './style.scss';
+import { consentGiven, consentPending, forgetVisitor, onConsentChange, trackingAllowed, trackingRefusedByBrowser, visitorStorage } from './consent';
 
 const config = window.ACEFrontendConfig || {};
 const WOO_INTEREST_STORAGE_KEY = 'ace_wc_interest_v1';
+const CHAT_GUEST_KEY = 'ace_ai_chat_guest';
 
 function setCookie(name, value, duration, useDays = false) {
 	const maxAge = useDays ? duration * 24 * 60 * 60 : duration * 60;
@@ -46,11 +48,11 @@ function isValidId(value) {
 	return typeof value === 'string' && value.length > 0 && value.length <= 36;
 }
 
-function ensureUuid(name, duration, useDays = false) {
+function ensureUuid(name, duration, useDays = false, fallback = '') {
 	let value = getCookie(name);
 
 	if (!isValidId(value)) {
-		value = generateUuid();
+		value = isValidId(fallback) ? fallback : generateUuid();
 	}
 
 	setCookie(name, value, duration, useDays);
@@ -138,12 +140,12 @@ async function fetchJson(url, options = {}, fallbackMessage = '') {
 }
 
 async function sendTrackingEvent(payload) {
-	if (!config.enabled) {
+	if (!config.enabled || !trackingAllowed()) {
 		return;
 	}
 
 	const endpoint = `${config.root}${config.namespace}/track`;
-	const body = JSON.stringify(payload);
+	const body = JSON.stringify({ ...payload, consent: consentGiven() });
 
 	try {
 		if (navigator.sendBeacon) {
@@ -191,6 +193,9 @@ function readWooInterestStore() {
 }
 
 function writeWooInterestStore(store) {
+	if (!trackingAllowed()) {
+		return;
+	}
 	try {
 		window.localStorage?.setItem(WOO_INTEREST_STORAGE_KEY, JSON.stringify(store));
 	} catch (error) {
@@ -862,7 +867,14 @@ function embedAiChatWidget(sessionUuid, visitorUuid, pageContext) {
 			return;
 		}
 		try {
-			window.localStorage?.setItem(chatStateKey, JSON.stringify({
+			if (!trackingAllowed() && !state.started) {
+				return;
+			}
+			if (!trackingAllowed()) {
+				// Keeps a chat the visitor opened going between pages, for this tab only.
+				window.sessionStorage?.setItem(CHAT_GUEST_KEY, JSON.stringify([sessionUuid, visitorUuid]));
+			}
+			visitorStorage()?.setItem(chatStateKey, JSON.stringify({
 				open: !!state.open,
 				started: !!state.started,
 				conversationUuid: state.conversationUuid || '',
@@ -923,7 +935,7 @@ function embedAiChatWidget(sessionUuid, visitorUuid, pageContext) {
 			return;
 		}
 		try {
-			const raw = window.localStorage?.getItem(chatStateKey);
+			const raw = window.localStorage?.getItem(chatStateKey) || window.sessionStorage?.getItem(chatStateKey);
 
 			if (!raw) {
 				return;
@@ -3002,6 +3014,38 @@ function embedAiChatWidget(sessionUuid, visitorUuid, pageContext) {
 	updateVoiceUi();
 }
 
+/**
+ * Where the site has switched it on, asks once which business this connection belongs to. It sends
+ * nothing about the visitor or the page, and waits for the page to settle so an accept comes first.
+ */
+function askWithoutConsent() {
+	if (config.tracking?.without_consent !== 'business' || getCookie('ace_no_lookup')) {
+		return;
+	}
+	const ask = () => window.setTimeout(() => {
+		if (!trackingAllowed() && !trackingRefusedByBrowser() && !getCookie('ace_no_lookup')) {
+			window.fetch(`${config.root}${config.namespace}/business-visit`, { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => {});
+		}
+	}, 5000);
+	if (document.readyState === 'complete') {
+		ask();
+	} else {
+		window.addEventListener('load', ask);
+	}
+}
+
+function guestIds() {
+	try {
+		const saved = JSON.parse(window.sessionStorage?.getItem(CHAT_GUEST_KEY) || '[]');
+		if (isValidId(saved[0]) && isValidId(saved[1])) {
+			return [saved[0], saved[1]];
+		}
+	} catch (error) {
+		// Storage is optional.
+	}
+	return [generateUuid(), generateUuid()];
+}
+
 function init() {
 	const trackingEnabled = !!config.enabled;
 	const shouldEmbedChat = !!config.aiChat?.enabled;
@@ -3020,31 +3064,57 @@ function init() {
 		return;
 	}
 
-	const sessionUuid = betaChatOnly ? generateUuid() : ensureUuid(config.tracking.cookie_name || 'ace_sid', Number(config.tracking.session_lifetime_minutes || 30));
-	const visitorUuid = betaChatOnly ? generateUuid() : ensureUuid(config.tracking.visitor_cookie_name || 'ace_vid', Number(config.tracking.visitor_lifetime_days || 90), true);
-	const pageContext = betaChatOnly ? {} : buildWooCommerceContext();
+	const cookieNames = [config.tracking?.cookie_name || 'ace_sid', config.tracking?.visitor_cookie_name || 'ace_vid'];
+	let remembered = false;
+	// Without consent these ids are never stored, unless the visitor starts a chat, and then only for this tab.
+	let [sessionUuid, visitorUuid] = guestIds();
+	let pageContext = {};
 
-	if (shouldTrackPageviews) {
-		sendTrackingEvent(buildEventPayload(sessionUuid, visitorUuid, {
-			event_type: 'pageview',
-			url: window.location.href,
-			path: window.location.pathname,
-			page_title: document.title,
-			referrer: document.referrer,
-			utm: getUtm(),
-			metadata: {
-				screen: `${window.screen.width}x${window.screen.height}`,
-				language: navigator.language || '',
-			},
-		}, pageContext));
-	}
+	const startTracking = () => {
+		if (remembered || betaChatOnly || !trackingAllowed()) {
+			return;
+		}
+		remembered = true;
+		// A chat opened before the visitor agreed carries on under the same ids.
+		sessionUuid = ensureUuid(cookieNames[0], Number(config.tracking.session_lifetime_minutes || 30), false, sessionUuid);
+		visitorUuid = ensureUuid(cookieNames[1], Number(config.tracking.visitor_lifetime_days || 90), true, visitorUuid);
+		pageContext = buildWooCommerceContext();
 
-	if (shouldTrackClicks) {
-		bindInteractionTracking(sessionUuid, visitorUuid, pageContext);
-	}
+		if (shouldTrackPageviews) {
+			sendTrackingEvent(buildEventPayload(sessionUuid, visitorUuid, {
+				event_type: 'pageview',
+				url: window.location.href,
+				path: window.location.pathname,
+				page_title: document.title,
+				referrer: document.referrer,
+				utm: getUtm(),
+				metadata: {
+					screen: `${window.screen.width}x${window.screen.height}`,
+					language: navigator.language || '',
+				},
+			}, pageContext));
+		}
 
-	if (shouldTrackForms) {
-		bindFormTracking(sessionUuid, visitorUuid, pageContext);
+		if (shouldTrackClicks) {
+			bindInteractionTracking(sessionUuid, visitorUuid, pageContext);
+		}
+
+		if (shouldTrackForms) {
+			bindFormTracking(sessionUuid, visitorUuid, pageContext);
+		}
+	};
+	const followConsent = () => {
+		if (trackingAllowed()) {
+			startTracking();
+		} else if (!betaChatOnly && !consentPending()) {
+			// Refused, or withdrawn part way: sending has already stopped, so clear what was stored.
+			forgetVisitor(cookieNames, [WOO_INTEREST_STORAGE_KEY]);
+		}
+	};
+	followConsent();
+	onConsentChange(followConsent);
+	if (trackingEnabled && !betaChatOnly) {
+		askWithoutConsent();
 	}
 
 	if (shouldResolveNumbers) {

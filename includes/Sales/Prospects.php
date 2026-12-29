@@ -7,6 +7,8 @@
  *
  *     $sources['example'] = array(
  *         'label'   => 'Example source',
+ *         'origin'  => 'public business registers', // optional: finishes "We found you through ..."
+ *         'country' => 'GB', // optional: where its businesses are, when an item does not say
  *         'choices' => callable(): array|WP_Error   // types: string[]; reasons: id, label, help, within_days, limit (label, min, max, default) or null, words (label, help) or null
  *         'find'    => callable( array $ask ): array|WP_Error // items: ref, name, type, address, postcode, lat, lng, score, url, reasons (sentences); more; credits
  *     );
@@ -62,7 +64,7 @@ final class Prospects {
 				$saved['where'] = 'everywhere';
 			}
 		}
-		return array_merge( array( 'reasons' => array(), 'types' => array(), 'where' => 'territories', 'areas' => array() ), $saved );
+		return array_merge( array( 'reasons' => array(), 'types' => array(), 'where' => 'territories', 'areas' => array(), 'contact' => ContactGuide::clean( array() ) ), $saved );
 	}
 
 	public static function save_settings( array $data ): array {
@@ -87,6 +89,7 @@ final class Prospects {
 			'where'   => in_array( $data['where'] ?? '', array( 'territories', 'areas', 'everywhere' ), true ) ? $data['where'] : 'territories',
 			'areas'   => array_values( array_unique( array_filter( array_map( array( TerritoryResolver::class, 'normalise_prefix' ), array_map( 'strval', $areas ) ) ) ) ),
 		);
+		$clean['contact'] = ContactGuide::clean( $data['contact'] ?? self::settings()['contact'] );
 		update_option( self::OPTION, $clean, false );
 		return $clean;
 	}
@@ -177,6 +180,12 @@ final class Prospects {
 			}
 		}
 		$items          = array_diff_key( $items, $this->marks( array_map( 'strval', array_keys( $items ) ) ) );
+		$never          = $this->blocked();
+		$items          = array_filter( $items, static function ( $item ) use ( $never ) { return ! isset( $never[ self::plain( (string) $item['name'] ) ] ); } );
+		foreach ( $items as &$one ) {
+			$one['contact'] = ContactGuide::for_business( (string) $one['name'], (string) ( $one['country'] ?? $source['country'] ?? '' ), $source );
+		}
+		unset( $one );
 		$out['items']   = $this->with_known( array_values( $items ) );
 		$out['more']    = ! empty( $list['more'] );
 		$out['credits'] = array_values( array_filter( (array) ( $list['credits'] ?? array() ), 'is_string' ) );
@@ -218,6 +227,23 @@ final class Prospects {
 		return array_column( $wpdb->get_results( $wpdb->prepare( "SELECT ref, status FROM {$table} WHERE ref IN (" . implode( ',', array_fill( 0, count( $refs ), '%s' ) ) . ')', $refs ), ARRAY_A ) ?: array(), null, 'ref' );
 	}
 
+	/** A name without its case, punctuation or company ending, so "Acme Ltd" and "ACME Limited" are one business. */
+	private static function plain( string $name ): string {
+		$name = trim( preg_replace( '/[^a-z0-9]+/', ' ', str_replace( '&', ' and ', strtolower( remove_accents( $name ) ) ) ) );
+		return trim( preg_replace( '/\b(limited|ltd|plc|llp|llc|inc|incorporated|corp|corporation|co|company|the)\b\s*/', '', $name ) ) ?: $name;
+	}
+
+	/** @return array<string,int> Every business that asked not to be contacted, by plain name. */
+	private function blocked(): array {
+		global $wpdb;
+		$table = Schema::table_name( 'prospect_marks' );
+		return array_flip( array_map( array( self::class, 'plain' ), $wpdb->get_col( "SELECT name FROM {$table} WHERE status = 'blocked'" ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	public function is_blocked( string $name ): bool {
+		return isset( $this->blocked()[ self::plain( $name ) ] );
+	}
+
 	/** Suggestions someone set aside, newest first. */
 	public function set_aside(): array {
 		global $wpdb;
@@ -226,7 +252,7 @@ final class Prospects {
 	}
 
 	/**
-	 * Set a suggestion aside, put it back, or turn it into a lead.
+	 * Set a suggestion aside, put it back, turn it into a lead, or never suggest it again. Only setting aside can be undone.
 	 *
 	 * @param array<string,mixed> $item What was on screen: ref, name, type, address, postcode, reasons.
 	 * @return int|WP_Error The lead's ID, or 0 when no lead was asked for.
@@ -239,6 +265,10 @@ final class Prospects {
 		if ( '' === $ref ) {
 			return new WP_Error( 'ace_prospect_missing', __( 'That suggestion could not be found.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
 		}
+		if ( 'blocked' === ( $this->marks( array( $ref ) )[ $ref ]['status'] ?? '' ) ) {
+			// Someone may have an older list open. Nothing undoes this.
+			return 'lead' === $status ? new WP_Error( 'ace_prospect_blocked', __( 'This business asked not to be contacted.', 'adaptive-customer-engagement' ), array( 'status' => 409 ) ) : 0;
+		}
 		if ( 'back' === $status ) {
 			$wpdb->delete( $table, array( 'ref' => $ref, 'status' => 'dismissed' ) );
 			return 0;
@@ -247,6 +277,9 @@ final class Prospects {
 			return new WP_Error( 'ace_prospect_missing', __( 'That suggestion could not be found.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
 		}
 		$lead = 0;
+		if ( 'lead' === $status && $this->is_blocked( $name ) ) {
+			return new WP_Error( 'ace_prospect_blocked', __( 'This business asked not to be contacted.', 'adaptive-customer-engagement' ), array( 'status' => 409 ) );
+		}
 		if ( 'lead' === $status ) {
 			$text = static function ( $value ): string {
 				return is_scalar( $value ) ? sanitize_text_field( (string) $value ) : '';
@@ -268,7 +301,7 @@ final class Prospects {
 				return new WP_Error( 'ace_prospect_lead', __( 'This is already a lead, or it could not be saved.', 'adaptive-customer-engagement' ), array( 'status' => 409 ) );
 			}
 		}
-		$wpdb->replace( $table, array( 'ref' => $ref, 'status' => $lead ? 'lead' : 'dismissed', 'name' => $name, 'lead_id' => $lead ?: null, 'marked_by' => get_current_user_id(), 'marked_at' => current_time( 'mysql', true ) ) );
+		$wpdb->replace( $table, array( 'ref' => $ref, 'status' => $lead ? 'lead' : ( 'blocked' === $status ? 'blocked' : 'dismissed' ), 'name' => $name, 'lead_id' => $lead ?: null, 'marked_by' => get_current_user_id(), 'marked_at' => current_time( 'mysql', true ) ) );
 		return $lead;
 	}
 }

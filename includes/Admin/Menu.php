@@ -151,6 +151,7 @@ final class Menu {
 					 */
 					'wooActive'       => class_exists( 'WooCommerce' ),
 					'showSampleTools' => (bool) apply_filters( 'ace_show_sample_data_tools', false ),
+					'hasConsentBanner' => \ACE\AdaptiveCustomerEngagement\Tracking\ConsentDisclosure::has_banner(),
 					'hiddenPages'     => current_user_can( Capabilities::MANAGE ) ? ( \ACE\AdaptiveCustomerEngagement\Sales\Prospects::source() ? array() : array( 'prospects' ) ) : self::ADMIN_ONLY_PAGES,
 				)
 			),

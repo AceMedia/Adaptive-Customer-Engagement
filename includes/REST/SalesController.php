@@ -219,7 +219,9 @@ final class SalesController {
 		$table = Schema::table_name( 'sales_leads' );
 		$rows  = $this->lead_rows( $request );
 		$match = ( new \ACE\AdaptiveCustomerEngagement\Enrichment\MatchEvidence() )->for_leads( $rows );
+		$from  = Prospects::source();
 		foreach ( $rows as &$row ) {
+			$row['contact_guide'] = $from && Prospects::SOURCE === $row['source'] && 'closed' !== $row['status'] ? \ACE\AdaptiveCustomerEngagement\Sales\ContactGuide::for_business( (string) $row['contact_company'], (string) ( $from['country'] ?? '' ), $from ) : null;
 			$row['match']     = $match[ (int) $row['id'] ] ?? null;
 			$row['reasons']   = json_decode( (string) $row['reasons'], true ) ?: array();
 			$row['notes']     = LeadRouter::notes( $row );
@@ -295,7 +297,7 @@ final class SalesController {
 	public function mark_prospect( WP_REST_Request $request ) {
 		$data   = (array) $request->get_json_params();
 		$status = (string) ( $data['status'] ?? '' );
-		if ( ! in_array( $status, array( 'dismissed', 'back', 'lead' ), true ) ) {
+		if ( ! in_array( $status, array( 'dismissed', 'back', 'lead', 'blocked' ), true ) ) {
 			return new WP_Error( 'ace_prospect_status', __( 'Say whether to add it as a lead, set it aside or put it back.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
 		}
 		$lead = ( new Prospects( $this->sales ) )->mark( (array) ( $data['item'] ?? array() ), $status );
@@ -339,6 +341,17 @@ final class SalesController {
 		$lead = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Schema::table_name( 'sales_leads' ) . ' WHERE id = %d', absint( $request['id'] ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		if ( ! $lead ) {
 			return new WP_Error( 'ace_sales_lead_missing', __( 'That lead no longer exists.', 'adaptive-customer-engagement' ), array( 'status' => 404 ) );
+		}
+		if ( ! empty( $data['do_not_contact'] ) ) {
+			$done = Prospects::SOURCE === $lead['source'] ? ( new Prospects( $this->sales ) )->mark( array( 'ref' => $lead['source_ref'], 'name' => $lead['contact_company'] ), 'blocked' ) : new WP_Error( 'ace_sales_lead_block', __( 'Only a suggested business can be marked this way.', 'adaptive-customer-engagement' ), array( 'status' => 400 ) );
+			if ( is_wp_error( $done ) ) {
+				return $done;
+			}
+			$change = array( 'status' => 'closed', 'outcome' => 'lost', 'contacted_at' => $lead['contacted_at'] ?: $change['updated_at'] ) + $change;
+			LeadRouter::add_note( (int) $lead['id'], __( 'Closed: they asked not to be contacted. This business will not be suggested again.', 'adaptive-customer-engagement' ), get_current_user_id() );
+		}
+		if ( Prospects::SOURCE === $lead['source'] && 'closed' === $lead['status'] && 'closed' !== ( $change['status'] ?? 'closed' ) && ( new Prospects( $this->sales ) )->is_blocked( (string) $lead['contact_company'] ) ) {
+			return new WP_Error( 'ace_prospect_blocked', __( 'This business asked not to be contacted.', 'adaptive-customer-engagement' ), array( 'status' => 409 ) );
 		}
 		$verdict = in_array( $data['match'] ?? '', array( 'right', 'wrong' ), true ) ? $data['match'] : '';
 		if ( $verdict ) {

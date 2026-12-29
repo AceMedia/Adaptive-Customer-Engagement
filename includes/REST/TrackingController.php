@@ -128,6 +128,16 @@ final class TrackingController {
 	public function register_routes(): void {
 		register_rest_route(
 			$this->namespace,
+			'/business-visit',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => '__return_true',
+				'callback'            => array( $this, 'business_visit' ),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
 			'/track',
 			array(
 				'methods'             => 'POST',
@@ -254,6 +264,14 @@ final class TrackingController {
 			return new WP_REST_Response( array( 'tracked' => false, 'reason' => 'dnt' ), 202 );
 		}
 
+		// Nothing is stored or looked up unless the page says this visitor agreed.
+		// A refusal in the banner's own cookie wins over anything the page says, such as an old tab.
+		$agreed  = $request->get_json_params()['consent'] ?? null;
+		$allowed = true === $agreed || ( 'region' === $agreed && 'optout' === \ACE\AdaptiveCustomerEngagement\Tracking\ConsentDisclosure::rule() );
+		if ( 'site' !== $settings['tracking']['consent'] && ( ! $allowed || false === \ACE\AdaptiveCustomerEngagement\Tracking\ConsentDisclosure::answer() ) ) {
+			return new WP_REST_Response( array( 'tracked' => false, 'reason' => 'no_consent' ), 202 );
+		}
+
 		if ( $this->session_manager->should_ignore_request() ) {
 			return new WP_REST_Response( array( 'tracked' => false, 'reason' => 'admin_ignored' ), 202 );
 		}
@@ -284,6 +302,38 @@ final class TrackingController {
 				'event_id'     => $event_id,
 			)
 		);
+	}
+
+	/**
+	 * A visit without consent: which business is it, and nothing else. Off unless the site switches it on.
+	 * The answer never says whether a business was found.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function business_visit(): WP_REST_Response {
+		$settings = Settings::get();
+		$done     = new WP_REST_Response( null, 204 );
+		$agent    = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+		$ip       = $this->privacy->get_client_ip();
+
+		if ( empty( $settings['enabled'] ) || 'business' !== $settings['tracking']['without_consent'] || 'business' !== \ACE\AdaptiveCustomerEngagement\Tracking\ConsentDisclosure::rule() || $this->privacy->should_respect_dnt() || isset( $_COOKIE['ace_no_lookup'] )
+			|| '' === $agent || $this->bot_detector->is_bot( $agent ) || $this->privacy->is_private_ip( $ip ) ) {
+			return $done;
+		}
+		// Once a day for each address. The mark is made with a random key that is thrown away within the
+		// day, so it cannot be turned back into the address or matched with another day.
+		$key = get_transient( 'ace_lookup_day' );
+		if ( ! is_string( $key ) || '' === $key ) {
+			$key = wp_generate_password( 64, false );
+			set_transient( 'ace_lookup_day', $key, DAY_IN_SECONDS );
+		}
+		$mark = 'ace_lookup_' . substr( hash_hmac( 'sha256', $ip, $key ), 0, 40 );
+		if ( get_transient( $mark ) || ! $this->rate_limiter->allow( 'ace-business-visit-global', 300, MINUTE_IN_SECONDS ) ) {
+			return $done;
+		}
+		set_transient( $mark, 1, DAY_IN_SECONDS );
+		$this->enrichment_service->note_business( $ip );
+		return $done;
 	}
 
 	/**

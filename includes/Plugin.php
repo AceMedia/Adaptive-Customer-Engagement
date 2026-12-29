@@ -135,6 +135,7 @@ final class Plugin {
 		( new \ACE\AdaptiveCustomerEngagement\Sales\LeadRouter() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Webhooks() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Reminders() )->register();
+		( new \ACE\AdaptiveCustomerEngagement\Tracking\ConsentDisclosure() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Enrichment\CompaniesHouseLookup() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\BusinessData() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Report() )->register();
@@ -756,7 +757,7 @@ final class Plugin {
 					'root'      => esc_url_raw( ace_adaptive_customer_engagement_make_local_url( rest_url() ) ),
 					'namespace' => 'adaptive-customer-engagement/v1',
 					'enabled'   => ! $beta_chat_only && (bool) $settings['enabled'],
-					'tracking'  => $settings['tracking'],
+					'tracking'  => $settings['tracking'] + array( 'consent_category' => \ACE\AdaptiveCustomerEngagement\Tracking\ConsentDisclosure::category() ),
 					'page'      => $woo_context->get_frontend_context(),
 					'aiChat'    => $ai_chat,
 				)

@@ -47,6 +47,7 @@ add_filter(
 			'broken' => array( 'label' => 'Broken' ),
 			'zz'     => array(
 				'label'   => 'ZZ source',
+				'origin'  => 'a test list',
 				'choices' => static function () { return array( 'types' => array( 'Shop' ), 'reasons' => array() ); },
 				'find'    => static function ( $ask ) use ( &$asked, &$reply ) { $asked[] = $ask; return $reply; },
 			),
@@ -92,6 +93,26 @@ try {
 	$check( 'it leaves the list and cannot be added twice', array( 'zz:1' ) === array_column( $fresh()['items'], 'ref' ) && is_wp_error( $p->mark( $item( 'zz:2', 'ZZ Two Ltd', 'S61 1AA' ), 'lead' ) ) );
 	$p->mark( array( 'ref' => 'zz:2' ), 'back' );
 	$check( 'putting back never touches a lead', array( 'zz:1' ) === array_column( $fresh()['items'], 'ref' ) );
+	$check( 'the contact guide is off until it is filled in', ! array_filter( array_column( $fresh()['items'], 'contact' ) ) );
+	$pick( array( 'contact' => array( 'on' => 1, 'address' => '1 Test Way, Sheffield', 'privacy_url' => 'https://example.test/privacy' ) ) );
+	$guide = $fresh()['items'][0]['contact'];
+	$check( 'filled in, it says where we found them and how to stop us', false !== strpos( $guide['line'], 'We found ZZ One Ltd through a test list' ) && false !== strpos( $guide['line'], '1 Test Way, Sheffield' ) && false !== strpos( $guide['line'], 'not contact you again' ) );
+	$check( 'an unknown country says to get permission first', false !== strpos( $guide['rules'][0], 'Get permission before' ) );
+	$say = static function ( $country ) { return implode( ' ', \ACE\AdaptiveCustomerEngagement\Sales\ContactGuide::for_business( 'ZZ', $country, array( 'origin' => 'a test list' ) )['rules'] ); };
+	$check( 'each region has its own rules', false !== strpos( $say( 'gb' ), 'sole trader' ) && false !== strpos( $say( 'US' ), '10 business days' ) && false !== strpos( $say( 'CA' ), 'narrow exception' ) && false !== strpos( $say( 'FR' ), 'let them say no' ) && false !== strpos( $say( 'AU' ), 'no checked rules' ) );
+	$check( 'with no known origin it does not guess one', '' === \ACE\AdaptiveCustomerEngagement\Sales\ContactGuide::for_business( 'ZZ', 'GB', array() )['line'] );
+	$pick();
+	$check( 'changing what to look for keeps the guide', Prospects::settings()['contact']['on'] );
+	$reply['items'][] = $item( 'zz:4', 'ZZ Never Ltd', 'S6 1AA' );
+	$pick();
+	$p->mark( $item( 'zz:4', 'ZZ Never Ltd', 'S6 1AA' ), 'blocked' );
+	$p->mark( array( 'ref' => 'zz:4' ), 'back' );
+	$p->mark( $item( 'zz:4', 'ZZ Never Ltd', 'S6 1AA' ), 'dismissed' );
+	$p->mark( array( 'ref' => 'zz:4' ), 'back' );
+	$reply['items'][3]['ref']  = 'zz:5';
+	$reply['items'][3]['name'] = 'The ZZ Never Limited';
+	$pick();
+	$check( 'do not contact lasts, even under another reference, and cannot become a lead', array( 'zz:1' ) === array_column( $fresh()['items'], 'ref' ) && is_wp_error( $p->mark( $item( 'zz:5', 'ZZ Never Ltd', 'S6 1AA' ), 'lead' ) ) );
 	$check( 'a missing name is refused', is_wp_error( $p->mark( array( 'ref' => 'zz:9' ), 'dismissed' ) ) );
 	$wpdb->insert( $t['companies'], array( 'name' => 'ZZ ONE LTD', 'created_at' => gmdate( 'Y-m-d H:i:s' ), 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ) );
 	$check( 'says when the name has visited', 'visited' === $fresh()['items'][0]['known'] );

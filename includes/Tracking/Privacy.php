@@ -174,6 +174,8 @@ final class Privacy {
 			}
 			$removed = (bool) $wpdb->delete( $table, array( 'id' => (int) $row['id'] ) ) || $removed;
 			( new BusinessAddressRepository() )->delete_by_source( 'form_submission', (string) $row['id'] );
+			/** Fires when the record behind a declared business is erased: its source and ID. */
+			do_action( 'ace_business_declaration_withdrawn', 'form', (string) $row['id'] );
 		}
 		return array( 'items_removed' => $removed, 'items_retained' => $retained, 'messages' => $retained ? array( __( 'One or more private files could not be removed.', 'adaptive-customer-engagement' ) ) : array(), 'done' => count( (array) $rows ) < 100 );
 	}
@@ -221,7 +223,8 @@ final class Privacy {
 		$dnt      = isset( $_SERVER['HTTP_DNT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_DNT'] ) ) : '';
 		$gpc      = isset( $_SERVER['HTTP_SEC_GPC'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_GPC'] ) ) : '';
 
-		return ! empty( $settings['tracking']['respect_dnt'] ) && ( '1' === $dnt || '1' === $gpc );
+		// Global Privacy Control is a legal opt-out in some places, so it is honoured whatever the Do Not Track setting says.
+		return '1' === $gpc || ( ! empty( $settings['tracking']['respect_dnt'] ) && '1' === $dnt );
 	}
 
 	/**
