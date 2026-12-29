@@ -35,6 +35,9 @@ final class LeadRouter {
 	/** Marks a lead whose company match is too weak to alert anyone until it has been checked. */
 	public const REVIEW = 'needs_review';
 
+	/** Goes before the number of an enquiry this plugin stored itself. */
+	public const SUBMISSION = 'submission-';
+
 	public static function defaults(): array {
 		$saved = get_option( self::DEFAULTS_OPTION );
 		return LeadClassifier::thresholds( is_array( $saved ) ? $saved : array() );
@@ -141,6 +144,11 @@ final class LeadRouter {
 		$page   = isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
 		$title  = (string) ( $config['title'] ?? $config['formTitle'] ?? '' );
 		$ref    = (string) ( $config['entryId'] ?? ( is_array( $details ) ? ( $details['entry_id'] ?? '' ) : '' ) );
+
+		// This plugin and the forms plugin each number their own entries from 1, so say whose number it is.
+		if ( '' !== $ref && 'customer-engagement' === ( $config['storage_provider'] ?? '' ) ) {
+			$ref = self::SUBMISSION . $ref;
+		}
 
 		$this->raise(
 			array(

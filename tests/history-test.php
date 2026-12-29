@@ -48,6 +48,8 @@ try {
 	$put( 'office', 30, array( 'company' => 'ZZ Office Ltd', 'city' => 'London', 'country' => 'UK', 'your-message' => 'Hello' ) );
 	$put( 'junk', 30, array( 'company' => 'ZZ', 'your-message' => 'Buy now <a href="https://spam.example">here</a>' ) );
 	$put( 'council', 40, array( 'company' => 'ZZ Bishop&#039;s Council', 'your-message' => 'Bins and&#047;or lids. See https://council.example' ) );
+	$put( 'trial', 30, array( 'company' => 'ZZ Trial Ltd', 'your-message' => 'TEST, please ignore: checking the form' ) );
+	$put( 'valley', 30, array( 'company' => 'Test Valley Example Council', 'your-message' => 'Testing our bins found cracks. Quote please' ) );
 	$put( 'flagged', 30, array( 'company' => 'ZZ', 'your-message' => 'Hello' ), 'spam' );
 
 	$history = new History();
@@ -64,8 +66,20 @@ try {
 	$abroad = $get( 'abroad' );
 	$check( 'an enquiry from abroad is not placed in a UK town', $abroad && '' === $abroad[0]['postcode'] );
 	$check( 'spam is left out', ! $get( 'junk' ) && ! $get( 'flagged' ) );
+	$check( 'a test message is left out, a real one with the word is not', ! $get( 'trial' ) && 1 === count( $get( 'valley' ) ) );
 	$council = $get( 'council' );
 	$check( 'one that mentions a web address comes in, labelled, with codes tidied', $council && false !== strpos( $council[0]['reasons'], 'has_link' ) && "ZZ Bishop's Council" === $council[0]['contact_company'] && false !== strpos( $council[0]['summary'], 'and/or' ) );
+	// An enquiry stored by this plugin, whose number is also used by an older entry in the other table.
+	$form = array( 'your-name' => 'ZZ recent', 'email' => 'zz-recent@zz-recent.example', 'number' => '0113 496 0000', 'your-message' => 'Any news?' );
+	$used = (string) $wpdb->get_var( "SELECT MAX(id) FROM {$entries}" );
+	$wpdb->insert( Schema::table_name( 'form_submissions' ), array( 'form_key' => 'ZZ form', 'contact_name' => 'ZZ recent', 'contact_email' => $form['email'], 'fields' => wp_json_encode( $form ), 'created_at' => $ago( 2 ) ) );
+	$history->run( true );
+	$recent = $get( 'recent' );
+	$check( 'one kept by this plugin comes in, and takes over as the one waiting', 3 === count( $recent ) && array( 'new', 'closed', 'closed' ) === array_column( $recent, 'status' ) && '0113 496 0000' === $recent[0]['contact_phone'] );
+	update_option( 'ace_sales_lead_defaults', array( 'collect_unassigned' => 1 ) + (array) get_option( 'ace_sales_lead_defaults', array() ) );
+	$form['email'] = 'zz-live@zz-live.example';
+	( new ACE\AdaptiveCustomerEngagement\Sales\LeadRouter() )->from_form( $form, array( 'entryId' => (int) $used, 'storage_provider' => 'customer-engagement' ) );
+	$check( 'a new enquiry is kept even when an older one has the same number', 1 === count( $get( 'live' ) ) && 'new' === $get( 'live' )[0]['status'] );
 	$again = $history->run( true );
 	$check( 'running again adds nothing', 0 === $again['enquiries'] + $again['unpaid_orders'] );
 
@@ -92,7 +106,7 @@ try {
 	$check( 'map has open leads and past counts', in_array( 'M1 1AA', array_column( $map['leads'], 'postcode' ), true ) && ( $map['past']['YO'] ?? 0 ) >= 1 );
 
 	$privacy = new Privacy();
-	$check( 'a data request finds the leads', 2 === count( $privacy->export_leads( 'zz-recent@zz-recent.example' )['data'] ) );
+	$check( 'a data request finds the leads', 3 === count( $privacy->export_leads( 'zz-recent@zz-recent.example' )['data'] ) );
 	$privacy->erase_leads( 'zz-recent@zz-recent.example' );
 	$check( 'an erase request removes them', ! $get( 'recent' ) );
 } catch ( Throwable $e ) {

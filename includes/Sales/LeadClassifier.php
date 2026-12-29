@@ -188,7 +188,7 @@ final class LeadClassifier {
 				$found['postcode'] = self::find_postcode( $value ) ?: strtoupper( $value );
 			} elseif ( '' === $found['company'] && preg_match( '/company|organi[sz]ation|business|council/', $key ) ) {
 				$found['company'] = $value;
-			} elseif ( '' === $found['phone'] && preg_match( '/phone|tel|mobile/', $key ) ) {
+			} elseif ( '' === $found['phone'] && preg_match( '/phone|tel|mobile|^(your[-_])?number$/', $key ) ) {
 				$found['phone'] = $value;
 			} elseif ( preg_match( '/name/', $key ) && ! preg_match( '/user|file/', $key ) ) {
 				$found['name'] = trim( $found['name'] . ' ' . $value );

@@ -80,7 +80,7 @@ final class History {
 				continue;
 			}
 			$bought = $buyers[ $email ] ?? null;
-			$open   = $one['created_at'] >= $cutoff && empty( $seen[ $email ] ) && ! ( $bought && $bought['last'] >= $one['created_at'] );
+			$open   = $one['created_at'] >= $cutoff && ! array_filter( $seen[ $email ] ?? array(), static function ( $at ) use ( $time ) { return $at > $time; } ) && ! ( $bought && $bought['last'] >= $one['created_at'] );
 			if ( '' !== $email ) {
 				$seen[ $email ][] = $time;
 			}
@@ -111,6 +111,10 @@ final class History {
 			if ( ! $company && '' !== $one['contact_company'] ) {
 				$company = $this->add_company( $one );
 				$out['new_companies'] += $company ? 1 : 0;
+			}
+			if ( $open && '' !== $email ) {
+				// An earlier import may have left their older enquiry waiting. Leave it if anyone has worked on it.
+				$wpdb->query( $wpdb->prepare( "UPDATE %i SET status = 'closed', updated_at = %s WHERE contact_email = %s AND status = 'new' AND created_at < %s AND person_id IS NULL AND contacted_at IS NULL AND COALESCE(notes, '') IN ('', '[]') AND reasons LIKE %s", $leads, current_time( 'mysql', true ), $one['contact_email'], $one['created_at'], '%' . self::REASON . '%' ) );
 			}
 			$group = LeadClassifier::group_for_text( $one['text'], $keywords );
 			$route = $open ? $this->sales->resolve( $postcode, $group, 'GB', '' ) : array();
@@ -196,20 +200,22 @@ final class History {
 	private function enquiries( array &$out ): array {
 		global $wpdb;
 		$table = $wpdb->prefix . 'ace_form_entries';
-		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
-			return array();
+		// Enquiries are kept here by this plugin, and in the forms plugin's own table from before that or while one is held.
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT CONCAT(%s, id) AS id, '' AS status, fields AS data, contact_email, contact_name, created_at, form_key AS form FROM %i", LeadRouter::SUBMISSION, Schema::table_name( 'form_submissions' ) ), ARRAY_A ) ?: array();
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$rows = array_merge( $rows, $wpdb->get_results( "SELECT e.id, e.status, e.data, e.contact_email, e.contact_name, e.created_at, f.name AS form FROM {$table} e LEFT JOIN {$wpdb->prefix}ace_forms f ON f.form_id = e.form_id", ARRAY_A ) ?: array() );
 		}
 		$own  = preg_replace( '/^www\./', '', (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
 		$list = array();
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		foreach ( $wpdb->get_results( "SELECT e.id, e.status, e.data, e.contact_email, e.contact_name, e.created_at, f.name AS form FROM {$table} e LEFT JOIN {$wpdb->prefix}ace_forms f ON f.form_id = e.form_id", ARRAY_A ) ?: array() as $row ) {
+		foreach ( $rows as $row ) {
 			$fields  = (array) json_decode( (string) $row['data'], true );
 			// Older form plugins saved apostrophes and slashes as codes, such as &#039;.
 			array_walk_recursive( $fields, static function ( &$value ) { $value = is_string( $value ) ? self::plain( $value ) : $value; } );
 			$contact = LeadClassifier::contact_from_fields( $fields );
 			$email   = sanitize_email( $row['contact_email'] ?: $contact['email'] );
 			$name    = trim( self::plain( (string) $row['contact_name'] ) ?: $contact['name'] );
-			$junk    = 'spam' === $row['status'] || preg_match( '#</?a\b|\p{Cyrillic}|\p{Han}#iu', $contact['text'] ) || preg_match( '/^test\b|\btest$/i', $name . ' ' . $contact['company'] );
+			$junk    = 'spam' === $row['status'] || preg_match( '#</?a\b|\p{Cyrillic}|\p{Han}#iu', $contact['text'] ) || preg_match( '/^test\b|\btest$/i', $name . ' ' . $contact['company'] ) || preg_grep( '/^\s*test(ing)?\b\W*(please ignore|ignore|only|message)?\W*($|please|checking|second)/i', array_filter( $fields, 'is_string' ) );
 			if ( $junk || ( '' === $email && '' === $contact['phone'] ) || ( '' !== $own && $own === strtolower( substr( strrchr( $email, '@' ) ?: '', 1 ) ) ) ) {
 				++$out['left_out'];
 				continue;

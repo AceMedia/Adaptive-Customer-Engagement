@@ -85,6 +85,7 @@ Yes. Set an address under Sales territories, Leads, Lead settings and each new l
 * Leads inbox with search, filters, notes and won or lost outcomes.
 * Leads, Prospects and Business Data have their own menu items. Dashboard widgets start at the top of the third column.
 * Past enquiries and unpaid orders can be added as leads, with their own dates and no emails: `wp ace-engagement import-history` (add `--apply` to save).
+* Fixed: a new enquiry could be left out of Leads when an imported one had the same number.
 * Customers and past enquiries on the map, and company details from add-ons on each account.
 * Leads are covered by the WordPress personal data export and erase tools.
 * Open leads API, signed webhooks with retries, and CSV download.
