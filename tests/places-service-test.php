@@ -10,13 +10,17 @@ $ace_options = array();
 $ace_http_calls = 0;
 $ace_http_reply = array();
 $ace_on_http = null;
+$ace_addon = null;
+function has_filter() { global $ace_addon; return null !== $ace_addon; }
+function apply_filters( $hook, $value, $ask = null ) { global $ace_addon; return 'ace_places_search' === $hook && $ace_addon ? $ace_addon( $ask ) : $value; }
 function get_option( $name, $default = false ) { global $ace_options; return $ace_options[ $name ] ?? $default; }
 function add_option( $name, $value ) { global $ace_options; if ( array_key_exists( $name, $ace_options ) ) return false; $ace_options[ $name ] = $value; return true; }
 function update_option( $name, $value ) { global $ace_options; $ace_options[ $name ] = $value; return true; }
 function delete_option( $name ) { global $ace_options; unset( $ace_options[ $name ] ); }
 function wp_cache_delete() {}
 function wp_parse_url( $url, $component ) { return parse_url( $url, $component ); }
-function home_url() { return 'https://example.com'; }
+$ace_home = 'https://example.com';
+function home_url() { global $ace_home; return $ace_home; }
 function wp_get_environment_type() { return 'production'; }
 function sanitize_text_field( $value ) { return trim( strip_tags( (string) $value ) ); }
 function sanitize_key( $value ) { return strtolower( preg_replace( '/[^a-z0-9_\-]/', '', (string) $value ) ); }
@@ -79,3 +83,27 @@ $ace_http_reply = new WP_Error( 'fixture_transport' );
 check( is_wp_error( $service->lookup( 'Fictional Bins Ltd', $address ) ), 'Transport failure fails' );
 check( false === strpos( json_encode( Places::public_settings() ), 'fictional-new-key' ), 'Key absent from settings response' );
 echo "Places service fixtures passed\n";
+// No key of its own: an add-on searches, and the site's own key still comes first.
+$asked = array();
+$ace_addon = static function ( $ask ) use ( &$asked ) { $asked[] = $ask; return array( 'places' => array() ); };
+delete_option( 'ace_places_cooldown_until' );
+update_option( 'ace_places_requests', array( 'date' => gmdate( 'Y-m-d' ), 'count' => 0 ) );
+$calls = $ace_http_calls;
+update_option( Places::OPTION, array( 'enabled' => true, 'key' => '', 'daily_limit' => 3 ) );
+check( ! is_wp_error( $service->lookup( 'Fictional Bins Ltd', $address ) ) && 1 === count( $asked ) && $calls === $ace_http_calls, 'Add-on searches when there is no key' );
+check( array( 'name', 'premises', 'language' ) === array_keys( $asked[0] ), 'Only name, premises and language go to the add-on' );
+check( is_wp_error( $service->lookup( 'Fictional Bins Ltd', $unverified ) ) && 1 === count( $asked ), 'Unverified premises never reach the add-on' );
+reply( 200, '{"places":[]}' );
+update_option( Places::OPTION, array( 'enabled' => true, 'key' => 'own-key', 'daily_limit' => 3 ) );
+$service->lookup( 'Fictional Bins Ltd', $address );
+check( 1 === count( $asked ) && $calls + 1 === $ace_http_calls, 'Own key comes first' );
+$ace_addon = static function () { return null; };
+update_option( Places::OPTION, array( 'enabled' => true, 'key' => '', 'daily_limit' => 9 ) );
+check( is_wp_error( $service->lookup( 'Fictional Bins Ltd', $address ) ), 'An add-on that cannot answer is an error, not an empty result' );
+$ace_home = 'https://dev.example.com';
+check( Places::is_staging(), 'A dev site makes no lookups by itself' );
+update_option( Places::DEV_OPTION, 'yes' );
+check( ! Places::is_staging(), 'A dev site can be opted in' );
+$ace_home = 'https://example.test';
+check( Places::is_staging(), 'The opt-in does not reach a local copy' );
+echo "Fallback passed.\n";

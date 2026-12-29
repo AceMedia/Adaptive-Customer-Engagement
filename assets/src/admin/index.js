@@ -3339,7 +3339,7 @@ function BusinessAddressPanel({ company }) {
 	};
 	return createElement(SettingsPanel, { title: __('Business premises and Places', 'adaptive-customer-engagement'), description: __('First-party addresses stay local until an administrator independently verifies public business premises. A billing company or matching postcode alone is not proof.', 'adaptive-customer-engagement') },
 		notice && createElement(Notice, { status: 'warning', isDismissible: false }, notice),
-		placesSettings && createElement(Notice, { status: 'info', isDismissible: false }, placesSettings.staging_blocked ? __('Google Places lookup is blocked in this environment.', 'adaptive-customer-engagement') : !placesSettings.enabled ? __('Google Places is disabled in Enrichment settings.', 'adaptive-customer-engagement') : !placesSettings.has_key ? __('Add a Google Places key in Enrichment settings before searching.', 'adaptive-customer-engagement') : __('Google Places is ready for an administrator-requested search.', 'adaptive-customer-engagement')),
+		placesSettings && createElement(Notice, { status: 'info', isDismissible: false }, placesSettings.staging_blocked ? __('Google Places lookup is blocked in this environment.', 'adaptive-customer-engagement') : !placesSettings.enabled ? __('Google Places is disabled in Enrichment settings.', 'adaptive-customer-engagement') : !placesSettings.can_search ? __('Add a Google Places key in Enrichment settings before searching.', 'adaptive-customer-engagement') : __('Google Places is ready for an administrator-requested search.', 'adaptive-customer-engagement')),
 		createElement(SettingsFieldGrid, null,
 			...Object.entries({ line_1: __('Street and building', 'adaptive-customer-engagement'), line_2: __('Unit or second line', 'adaptive-customer-engagement'), city: __('Town or city', 'adaptive-customer-engagement'), region: __('Region', 'adaptive-customer-engagement'), postcode: __('Postcode', 'adaptive-customer-engagement'), country_code: __('Two-letter country code', 'adaptive-customer-engagement') }).map(([key, label]) => createElement(TextControl, { key, label, value: draft[key], onChange: (value) => setDraft({ ...draft, [key]: value }) }))
 		),
@@ -3349,7 +3349,7 @@ function BusinessAddressPanel({ company }) {
 			createElement('p', null, `${address.source === 'admin' ? __('Added by an administrator', 'adaptive-customer-engagement') : address.source === 'woocommerce_billing' ? sprintf(__('Order #%s billing address', 'adaptive-customer-engagement'), address.source_record) : sprintf(__('Form submission #%s', 'adaptive-customer-engagement'), address.source_record)} · ${address.captured_at || ''} · ${address.public_premises == 1 ? __('Verified public premises', 'adaptive-customer-engagement') : __('Unverified, kept local', 'adaptive-customer-engagement')}${address.place_id ? ` · Place ID: ${address.place_id}` : ''}`),
 			createElement(Button, { variant: 'tertiary', isDestructive: true, disabled: busy, onClick: async () => { if (!window.confirm(__('Delete this local address and its linked Place ID?', 'adaptive-customer-engagement'))) return; setBusy(true); try { await request(`${base}/${address.id}`, { method: 'DELETE' }); await reload(); setCandidates({ ...candidates, [address.id]: [] }); } catch (error) { setNotice(getApiErrorMessage(error, __('Address could not be deleted.', 'adaptive-customer-engagement'))); } setBusy(false); } }, __('Delete address', 'adaptive-customer-engagement')),
 			address.public_premises != 1 && createElement(Button, { variant: 'secondary', disabled: busy, onClick: () => { if (window.confirm(__('I have independently checked that this is a public business premises address, not a home or customer billing address.', 'adaptive-customer-engagement'))) act(`${base}/${address.id}/verify`, { public_premises_confirmed: true }); } }, __('Confirm public premises', 'adaptive-customer-engagement')),
-			address.public_premises == 1 && placesSettings?.enabled && placesSettings?.has_key && !placesSettings?.staging_blocked && createElement(Button, { variant: 'secondary', disabled: busy, onClick: async () => { const result = await act(`${base}/${address.id}/lookup`); if (result) { setCandidates({ ...candidates, [address.id]: result.candidates || [] }); setEmptyLookup({ ...emptyLookup, [address.id]: !(result.candidates || []).length }); } } }, __('Search Google Places', 'adaptive-customer-engagement')),
+			address.public_premises == 1 && placesSettings?.enabled && placesSettings?.can_search && !placesSettings?.staging_blocked && createElement(Button, { variant: 'secondary', disabled: busy, onClick: async () => { const result = await act(`${base}/${address.id}/lookup`); if (result) { setCandidates({ ...candidates, [address.id]: result.candidates || [] }); setEmptyLookup({ ...emptyLookup, [address.id]: !(result.candidates || []).length }); } } }, __('Search Google Places', 'adaptive-customer-engagement')),
 			emptyLookup[address.id] && createElement('p', null, __('No matching places found. Review the first-party address and try again only if appropriate.', 'adaptive-customer-engagement')),
 			(candidates[address.id] || []).length > 0 && createElement('div', null,
 				createElement('p', { translate: 'no', style: { fontFamily: 'Arial, sans-serif', fontSize: 14, fontWeight: 400, color: '#5e5e5e', whiteSpace: 'nowrap', fontStyle: 'normal', letterSpacing: 'normal' } }, 'Google Maps'),
@@ -5789,7 +5789,8 @@ function SettingsView({ section = 'settings', active }) {
 					createElement(Button, { variant: 'primary', disabled: busy, onClick: () => savePlaces(placesKey ? { replace_key: placesKey } : {}) }, __('Save Places settings', 'adaptive-customer-engagement')),
 					places.has_key && createElement(Button, { variant: 'secondary', disabled: busy, isDestructive: true, onClick: () => { if (window.confirm(__('Remove the saved Places key and disable lookups?', 'adaptive-customer-engagement'))) savePlaces({ remove_key: true }); } }, __('Remove key', 'adaptive-customer-engagement'))
 				),
-				createElement('p', null, __('In Google Cloud, enable Places API (New), restrict this key to that API and to this server’s public egress IP. Update the IP restriction when hosting moves. Set a provider quota too: billing alerts are not a hard spending cap. Check the applicable Maps Platform terms and privacy notice before enabling.', 'adaptive-customer-engagement')),
+				!places.has_key && places.can_search && createElement('p', null, __('No key is saved here, so an installed add-on does the searching. Add a key to use your own allowance instead.', 'adaptive-customer-engagement')),
+				createElement('p', null, __('In Google Cloud, enable Places API (New), restrict this key to that API and to this server’s public egress IP, not to a website address, which Google refuses for server requests. Update the IP restriction when hosting moves. Set a provider quota too: billing alerts are not a hard spending cap. Check the applicable Maps Platform terms and privacy notice before enabling.', 'adaptive-customer-engagement')),
 				createElement('a', { href: 'https://developers.google.com/maps/documentation/places/web-service/text-search', target: '_blank', rel: 'noreferrer noopener' }, __('Places API setup and field masks', 'adaptive-customer-engagement'))
 			),
 			createElement(SettingsPageIntro, {
@@ -5800,12 +5801,12 @@ function SettingsView({ section = 'settings', active }) {
 					{ label: __('Mode', 'adaptive-customer-engagement'), value: __('Optional live lookup', 'adaptive-customer-engagement') },
 				]),
 			}),
-			Object.keys(config.extraProviders || {}).length > 0 && createElement(SettingsPanel, {
+			createElement(SettingsPanel, {
 				title: __('Reference APIs (free keys)', 'adaptive-customer-engagement'),
-				description: __('Optional keys used by the lookup add-on you have installed.', 'adaptive-customer-engagement'),
+				description: __('Optional. A key saved here is used for this site only, and comes first. Without one, an installed add-on answers where it can.', 'adaptive-customer-engagement'),
 			},
 			createElement(SettingsFieldGrid, { compact: true },
-				createElement(TextControl, {
+				Object.keys(config.extraProviders || {}).length > 0 && createElement(TextControl, {
 					label: __('Network registry API key (optional)', 'adaptive-customer-engagement'),
 					type: 'password',
 					value: settings.enrichment.peeringdb_api_key || '',
@@ -5817,7 +5818,7 @@ function SettingsView({ section = 'settings', active }) {
 					type: 'password',
 					value: settings.enrichment.companies_house_api_key || '',
 					onChange: (next) => setEnrichment({ companies_house_api_key: next }),
-					help: __('Checks identified company names against the UK register so genuine businesses are confirmed with their registered number and industry (SIC) classification. Register a free account, create an application, and paste its REST API key here.', 'adaptive-customer-engagement'),
+					help: createElement(Fragment, null, __('Confirms UK companies on the public register: registered name, number, office and status. Create a live application with a REST key, and allow this server’s IP address if asked.', 'adaptive-customer-engagement'), ' ', createElement('a', { href: 'https://developer.company-information.service.gov.uk/manage-applications', target: '_blank', rel: 'noreferrer noopener' }, __('Get a Companies House key', 'adaptive-customer-engagement'))),
 				})
 			)),
 			createElement(SettingsPanel, {

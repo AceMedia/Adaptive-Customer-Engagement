@@ -36,8 +36,14 @@ final class Prospects {
 		$this->sales = $sales ?: new SalesRepository();
 	}
 
-	/** The first source an add-on offers, or null when there is none. */
+	/** Set to "off" on a site that should show no suggested businesses, whatever add-ons it has. */
+	public const SWITCH = 'ace_sales_prospects_switch';
+
+	/** The first source an add-on offers, or null when there is none or the site has them switched off. */
 	public static function source(): ?array {
+		if ( 'off' === get_option( self::SWITCH ) ) {
+			return null;
+		}
 		foreach ( (array) apply_filters( 'ace_prospect_sources', array() ) as $slug => $source ) {
 			if ( is_array( $source ) && is_callable( $source['choices'] ?? null ) && is_callable( $source['find'] ?? null ) ) {
 				return array( 'slug' => sanitize_key( (string) $slug ) ) + $source;

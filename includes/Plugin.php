@@ -135,6 +135,7 @@ final class Plugin {
 		( new \ACE\AdaptiveCustomerEngagement\Sales\LeadRouter() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Webhooks() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Reminders() )->register();
+		( new \ACE\AdaptiveCustomerEngagement\Enrichment\CompaniesHouseLookup() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\BusinessData() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\Report() )->register();
 		( new \ACE\AdaptiveCustomerEngagement\Sales\RepWorkspace() )->register();

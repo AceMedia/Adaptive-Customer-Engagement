@@ -794,6 +794,10 @@ final class AdminController {
 		if ( is_wp_error( $company ) ) { return $company; }
 		$id = sanitize_text_field( (string) $request->get_param( 'place_id' ) );
 		$ok = ( new BusinessAddressRepository() )->link_place( absint( $request['address_id'] ), (int) $company['id'], $id );
+		if ( $ok ) {
+			$address = ( new BusinessAddressRepository() )->find( absint( $request['address_id'] ) );
+			do_action( 'ace_companies_confirmed', array( array( 'name' => (string) $company['name'], 'place_id' => $id, 'postcode' => (string) ( $address['postcode'] ?? '' ) ) ) ); // See CompaniesHouseLookup.
+		}
 		return $ok ? new WP_REST_Response( array( 'linked' => true ) ) : new WP_Error( 'ace_place_invalid', 'A valid Place ID and verified premises are required.', array( 'status' => 400 ) );
 	}
 

@@ -6,6 +6,8 @@ defined( 'ABSPATH' ) || exit;
 
 final class PlacesLookupService {
 	public const OPTION = 'ace_places_settings';
+	/** "yes" lets a public dev. site make lookups. A local copy or a declared staging site still never does. */
+	public const DEV_OPTION = 'ace_dev_site_lookups';
 	private const COUNT_OPTION = 'ace_places_requests';
 	private const LOCK_OPTION = 'ace_places_lookup_lock';
 	private const STATUS_OPTION = 'ace_places_lookup_status';
@@ -24,6 +26,7 @@ final class PlacesLookupService {
 			'enabled' => (bool) $settings['enabled'],
 			'capture_addresses' => (bool) $settings['capture_addresses'],
 			'has_key' => '' !== $settings['key'],
+			'can_search' => self::can_search( $settings ),
 			'country' => $settings['country'],
 			'language' => $settings['language'],
 			'daily_limit' => (int) $settings['daily_limit'],
@@ -31,6 +34,11 @@ final class PlacesLookupService {
 			'status' => self::status_for_settings( $settings, $status ),
 			'staging_blocked' => self::is_staging(),
 		);
+	}
+
+	/** With the site's own key, or through an add-on that searches for sites without one. */
+	private static function can_search( array $settings ): bool {
+		return '' !== $settings['key'] || (bool) has_filter( 'ace_places_search' );
 	}
 
 	/** A success belongs only to the enabled key generation that made the call. */
@@ -54,7 +62,7 @@ final class PlacesLookupService {
 		if ( ! empty( $data['remove_key'] ) ) {
 			$current['key'] = '';
 			$current['generation'] = wp_generate_uuid4();
-			$current['enabled'] = false;
+			$current['enabled'] = $current['enabled'] && (bool) has_filter( 'ace_places_search' );
 			update_option( self::STATUS_OPTION, 'untested', false );
 		} elseif ( isset( $data['replace_key'] ) && '' !== trim( (string) $data['replace_key'] ) ) {
 			$current['key'] = sanitize_text_field( (string) $data['replace_key'] );
@@ -67,7 +75,7 @@ final class PlacesLookupService {
 
 	public static function is_staging(): bool {
 		$host = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
-		return ( defined( 'WP_LOCAL_DEV' ) && WP_LOCAL_DEV ) || ( defined( 'WP_ENVIRONMENT_TYPE' ) && 'production' !== WP_ENVIRONMENT_TYPE ) || ( defined( 'JETPACK_STAGING_MODE' ) && JETPACK_STAGING_MODE ) || ( function_exists( 'wp_get_environment_type' ) && 'production' !== wp_get_environment_type() ) || 0 === strpos( $host, 'dev.' ) || (bool) preg_match( '/(?:\\.pi|\\.test|\\.localhost)$/', $host );
+		return ( defined( 'WP_LOCAL_DEV' ) && WP_LOCAL_DEV ) || ( defined( 'WP_ENVIRONMENT_TYPE' ) && 'production' !== WP_ENVIRONMENT_TYPE ) || ( defined( 'JETPACK_STAGING_MODE' ) && JETPACK_STAGING_MODE ) || ( function_exists( 'wp_get_environment_type' ) && 'production' !== wp_get_environment_type() ) || ( 0 === strpos( $host, 'dev.' ) && 'yes' !== get_option( self::DEV_OPTION ) ) || (bool) preg_match( '/(?:\\.pi|\\.test|\\.localhost)$/', $host );
 	}
 
 	public static function requests_today(): int {
@@ -78,7 +86,7 @@ final class PlacesLookupService {
 	/** Return provider data only to the current authorised administrator response. */
 	public function lookup( string $name, array $address ) {
 		$settings = self::settings();
-		if ( ! $settings['enabled'] || '' === $settings['key'] || self::is_staging() ) {
+		if ( ! $settings['enabled'] || ! self::can_search( $settings ) || self::is_staging() ) {
 			return new \WP_Error( 'ace_places_unavailable', 'Places lookup is disabled, unconfigured or blocked in this environment.', array( 'status' => 403 ) );
 		}
 		if ( (int) get_option( self::COOLDOWN_OPTION, 0 ) > time() ) {
@@ -101,27 +109,38 @@ final class PlacesLookupService {
 			}
 			update_option( self::COUNT_OPTION, array( 'date' => gmdate( 'Y-m-d' ), 'count' => $count + 1 ), false );
 			$query = implode( ', ', array_filter( array( $name, $line, $address['line_2'] ?? '', $address['city'] ?? '', $postcode, $country ) ) );
-			$response = wp_remote_post( 'https://places.googleapis.com/v1/places:searchText', array(
-				'timeout' => 8,
-				'redirection' => 0,
-				'limit_response_size' => 131072,
-				'headers' => array(
-					'Content-Type' => 'application/json',
-					'X-Goog-Api-Key' => $settings['key'],
-					'X-Goog-FieldMask' => 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.businessStatus,places.types,places.attributions',
-				),
-				'body' => wp_json_encode( array( 'textQuery' => $query, 'languageCode' => $settings['language'], 'regionCode' => $country, 'pageSize' => 5 ) ),
-			) );
-			if ( is_wp_error( $response ) ) {
-				update_option( self::COOLDOWN_OPTION, time() + 60, false );
-				return new \WP_Error( 'ace_places_transport', 'Places could not be reached. The request has been counted.', array( 'status' => 502 ) );
+			if ( '' !== $settings['key'] ) {
+				$response = wp_remote_post( 'https://places.googleapis.com/v1/places:searchText', array(
+					'timeout' => 8,
+					'redirection' => 0,
+					'limit_response_size' => 131072,
+					'headers' => array(
+						'Content-Type' => 'application/json',
+						'X-Goog-Api-Key' => $settings['key'],
+						'X-Goog-FieldMask' => 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.businessStatus,places.types,places.attributions',
+					),
+					'body' => wp_json_encode( array( 'textQuery' => $query, 'languageCode' => $settings['language'], 'regionCode' => $country, 'pageSize' => 5 ) ),
+				) );
+				if ( is_wp_error( $response ) ) {
+					update_option( self::COOLDOWN_OPTION, time() + 60, false );
+					return new \WP_Error( 'ace_places_transport', 'Places could not be reached. The request has been counted.', array( 'status' => 502 ) );
+				}
+				$status = wp_remote_retrieve_response_code( $response );
+				if ( 200 !== $status ) {
+					if ( 429 === $status || $status >= 500 ) { update_option( self::COOLDOWN_OPTION, time() + 300, false ); }
+					return new \WP_Error( 'ace_places_provider', 'Places returned an error. Check the key, quota and server IP restriction.', array( 'status' => 502 ) );
+				}
+				$body = json_decode( wp_remote_retrieve_body( $response ), true );
+			} else {
+				/**
+				 * An add-on may search for a site that has no key of its own. Answer with Google's own reply
+				 * (an array holding `places`) or a WP_Error. Never keep what comes back.
+				 */
+				$body = apply_filters( 'ace_places_search', null, array( 'name' => $name, 'premises' => array( 'line_1' => $line, 'line_2' => (string) ( $address['line_2'] ?? '' ), 'town' => (string) ( $address['city'] ?? '' ), 'postcode' => $postcode, 'country_code' => $country ), 'language' => $settings['language'] ) );
+				if ( ! is_array( $body ) ) {
+					return is_wp_error( $body ) ? $body : new \WP_Error( 'ace_places_provider', 'Places searches are not available without a key just now.', array( 'status' => 502 ) );
+				}
 			}
-			$status = wp_remote_retrieve_response_code( $response );
-			if ( 200 !== $status ) {
-				if ( 429 === $status || $status >= 500 ) { update_option( self::COOLDOWN_OPTION, time() + 300, false ); }
-				return new \WP_Error( 'ace_places_provider', 'Places returned an error. Check the key, quota and server IP restriction.', array( 'status' => 502 ) );
-			}
-			$body = json_decode( wp_remote_retrieve_body( $response ), true );
 			$result = self::parse_response( $name, $address, $body );
 			if ( is_wp_error( $result ) ) {
 				return new \WP_Error( 'ace_places_response', 'Places returned an invalid response.', array( 'status' => 502 ) );

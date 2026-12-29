@@ -60,6 +60,10 @@ $pick   = static function ( $change = array() ) use ( &$settings ) { static $n =
 $wpdb->query( 'START TRANSACTION' );
 try {
 	$check( 'a source without its two functions is passed over', 'zz' === Prospects::source()['slug'] );
+	$off = static function () { return 'off'; };
+	add_filter( 'pre_option_' . Prospects::SWITCH, $off );
+	$check( 'switched off, there is no source at all', null === Prospects::source() );
+	remove_filter( 'pre_option_' . Prospects::SWITCH, $off );
 	$check( 'asks to be set up first', 'not_set_up' === $fresh()['state'] && ! $asked );
 	$clean = Prospects::save_settings( array( 'reasons' => array( 'A b!' => array( 'within_days' => 99999, 'weight' => 50, 'limit' => '7', 'required' => 1, 'words' => 'bins, wheelie bin,, bins' ), 'x' => 'junk' ), 'areas' => 's6*, dn1 , nonsense', 'where' => 'moon' ) );
 	$check( 'settings are tidied', array( 'ab' => array( 'within_days' => 3650, 'weight' => 10, 'limit' => 7.0, 'required' => true, 'words' => array( 'bins', 'wheelie bin' ) ) ) === $clean['reasons'] && array( 'S6*', 'DN1' ) === $clean['areas'] && 'territories' === $clean['where'] );

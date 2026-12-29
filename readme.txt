@@ -82,6 +82,8 @@ Yes. Set an address under Sales territories, Leads, Lead settings and each new l
 == Changelog ==
 
 = Unreleased =
+* Provider keys: a site's own Companies House key now confirms UK companies on the register, and its own Google Places key still comes first. Without a key, an add-on can search instead (`ace_places_search`), and learns what the site confirms (`ace_companies_confirmed`). Keys are never passed on.
+* Suggested businesses can be switched off for a site: `wp option update ace_sales_prospects_switch off`. A public dev. site can opt in to lookups: `wp option update ace_dev_site_lookups yes`.
 * People on each company account: who they are, their role, where they came from and when. Add someone by hand or set a role. Covered by the personal data export and erase tools.
 * Company accounts can show ownership, filing dates, warnings, public contracts and other sites, when an add-on supplies them.
 * Leads inbox with search, filters, notes and won or lost outcomes.

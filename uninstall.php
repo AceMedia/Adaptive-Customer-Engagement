@@ -22,6 +22,8 @@ function ace_adaptive_customer_engagement_uninstall_site(): void {
 	Schema::drop_tables();
 	delete_option( Settings::OPTION_NAME );
 	delete_option( Settings::HASH_SALT_OPTION );
+	delete_option( 'ace_sales_prospects_switch' );
+	delete_option( 'ace_dev_site_lookups' );
 	delete_option( Settings::REPORTING_SEGMENTS_OPTION );
 	delete_option( Settings::CONNECT_IMPORT_STATUS_OPTION );
 	delete_option( Schema::SCHEMA_VERSION_OPTION );
