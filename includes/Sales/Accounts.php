@@ -373,7 +373,6 @@ final class Accounts {
 
 	/** One account with its people and its history. */
 	public function detail( int $id ) {
-		global $wpdb;
 		$members   = $this->members( $id );
 		$companies = $this->companies( $members );
 		$main      = $companies[ $members[0] ] ?? null;
@@ -381,22 +380,7 @@ final class Accounts {
 			return $this->missing();
 		}
 		$rows     = $this->rows( $members );
-		$in       = implode( ',', $members );
-		$contacts = array();
-		$sources  = array(
-			array( 'sales_leads', 'created_at' ),
-			array( 'form_submissions', 'created_at' ),
-			array( 'chat_conversations', 'last_message_at' ),
-		);
-		foreach ( $sources as $source ) {
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-			foreach ( $wpdb->get_results( 'SELECT contact_name AS name, contact_email AS email, contact_phone AS phone, ' . $source[1] . ' AS seen FROM ' . Schema::table_name( $source[0] ) . " WHERE company_id IN ({$in}) AND (contact_email <> '' OR contact_phone <> '') ORDER BY id DESC LIMIT 100", ARRAY_A ) ?: array() as $row ) {
-				$key = strtolower( $row['email'] ?: preg_replace( '/\D/', '', (string) $row['phone'] ) );
-				$old = $contacts[ $key ] ?? array( 'name' => '', 'email' => '', 'phone' => '', 'seen' => '' );
-				$contacts[ $key ] = array( 'name' => $old['name'] ?: (string) $row['name'], 'email' => $old['email'] ?: (string) $row['email'], 'phone' => $old['phone'] ?: (string) $row['phone'], 'seen' => max( $old['seen'], (string) $row['seen'] ) );
-			}
-		}
-		usort( $contacts, static function ( $a, $b ) { return strcmp( $b['seen'], $a['seen'] ); } );
+		$contacts = ( new Contacts() )->for_companies( $members, array_column( $companies, 'domain' ) );
 		$joined = array();
 		foreach ( array_slice( $members, 1 ) as $one ) {
 			$by       = get_userdata( (int) ( $rows[ $one ]['joined_by'] ?? 0 ) );
@@ -408,7 +392,7 @@ final class Accounts {
 			'domain'   => (string) $main['domain'],
 			'type'     => (string) $main['type'],
 			'joined'   => $joined,
-			'contacts' => array_slice( $contacts, 0, 30 ),
+			'contacts' => $contacts,
 			'history'  => ( new Timeline() )->for_companies( $members, array_filter( array_column( $contacts, 'email' ) ) ),
 			'people'   => $this->people(),
 			'profile'  => BusinessData::for_companies( $members ),

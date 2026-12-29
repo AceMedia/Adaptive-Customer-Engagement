@@ -22,6 +22,7 @@ final class Privacy {
 		);
 		$exporters['ace-engagement-business-addresses'] = array( 'exporter_friendly_name' => __( 'Customer Engagement captured addresses', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'export_addresses' ) );
 		$exporters['ace-engagement-leads'] = array( 'exporter_friendly_name' => __( 'Customer Engagement sales leads', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'export_leads' ) );
+		$exporters['ace-engagement-contacts'] = array( 'exporter_friendly_name' => __( 'Customer Engagement account contacts', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'export_contacts' ) );
 		return $exporters;
 	}
 
@@ -33,6 +34,7 @@ final class Privacy {
 		);
 		$erasers['ace-engagement-business-addresses'] = array( 'eraser_friendly_name' => __( 'Customer Engagement captured addresses', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'erase_addresses' ) );
 		$erasers['ace-engagement-leads'] = array( 'eraser_friendly_name' => __( 'Customer Engagement sales leads', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'erase_leads' ) );
+		$erasers['ace-engagement-contacts'] = array( 'eraser_friendly_name' => __( 'Customer Engagement account contacts', 'adaptive-customer-engagement' ), 'callback' => array( $this, 'erase_contacts' ) );
 		return $erasers;
 	}
 
@@ -56,6 +58,29 @@ final class Privacy {
 	public function erase_leads( string $email, int $page = 1 ): array {
 		global $wpdb;
 		$gone = sanitize_email( $email ) ? (int) $wpdb->delete( Schema::table_name( 'sales_leads' ), array( 'contact_email' => sanitize_email( $email ) ) ) : 0;
+		return array( 'items_removed' => $gone > 0, 'items_retained' => false, 'messages' => array(), 'done' => true );
+	}
+
+	/** Export this person's details where somebody added them to a company account. */
+	public function export_contacts( string $email, int $page = 1 ): array {
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, name, role, email, phone, created_at FROM ' . Schema::table_name( 'contacts' ) . " WHERE email = %s AND email <> '' ORDER BY id LIMIT 100 OFFSET %d", sanitize_email( $email ), ( max( 1, $page ) - 1 ) * 100 ), ARRAY_A ) ?: array(); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$names = array( 'name' => __( 'Name', 'adaptive-customer-engagement' ), 'role' => __( 'Role', 'adaptive-customer-engagement' ), 'email' => __( 'Email', 'adaptive-customer-engagement' ), 'phone' => __( 'Phone', 'adaptive-customer-engagement' ), 'created_at' => __( 'Added', 'adaptive-customer-engagement' ) );
+		$data  = array();
+		foreach ( $rows as $row ) {
+			$items = array();
+			foreach ( $names as $key => $name ) {
+				$items[] = array( 'name' => $name, 'value' => (string) $row[ $key ] );
+			}
+			$data[] = array( 'group_id' => 'ace-engagement-contacts', 'group_label' => __( 'Customer Engagement account contacts', 'adaptive-customer-engagement' ), 'item_id' => 'ace-engagement-contact-' . $row['id'], 'data' => $items );
+		}
+		return array( 'data' => $data, 'done' => count( $rows ) < 100 );
+	}
+
+	/** Remove this person from any company account they were added to. */
+	public function erase_contacts( string $email, int $page = 1 ): array {
+		global $wpdb;
+		$gone = sanitize_email( $email ) ? (int) $wpdb->delete( Schema::table_name( 'contacts' ), array( 'email' => sanitize_email( $email ) ) ) : 0;
 		return array( 'items_removed' => $gone > 0, 'items_retained' => false, 'messages' => array(), 'done' => true );
 	}
 

@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
 final class BusinessData {
 	public const HOOK    = 'ace_company_profiles_refresh';
 	private const BATCH  = 100;
-	private const KEEP   = 90;
+	private const KEEP   = 30;
 	private const RETRY  = 7;
 
 	public function register(): void {
@@ -51,6 +51,10 @@ final class BusinessData {
 			/**
 			 * Company details, keyed by company ID. Each may have registered_name, register, number, office
 			 * (line_1, town, region, postcode), industries, size (1 unknown to 5 large), started_on and credits.
+			 * Also, when known: status (active, strike_off, liquidation, administration, receivership, arrangement, dissolved),
+			 * legal_form, filings (accounts_to, accounts_due, accounts_late, statement_late, charges, checked_on),
+			 * owners (name, number, share, since), group (name, number), owns (count, names), contracts (count, value,
+			 * latest: title, buyer, value, signed_on, ends_on, url) and sites (count, some: name, type, town, postcode).
 			 * Null means the add-on could not answer now.
 			 */
 			$got = $rows ? apply_filters( 'ace_company_profiles', null, $rows ) : null;

@@ -9,9 +9,11 @@
 
 use ACE\AdaptiveCustomerEngagement\Database\Schema;
 use ACE\AdaptiveCustomerEngagement\Sales\Accounts;
+use ACE\AdaptiveCustomerEngagement\Sales\Contacts;
 use ACE\AdaptiveCustomerEngagement\Sales\LeadRouter;
 use ACE\AdaptiveCustomerEngagement\Sales\SalesRepository;
 use ACE\AdaptiveCustomerEngagement\Sales\Timeline;
+use ACE\AdaptiveCustomerEngagement\Tracking\Privacy;
 
 if ( ! defined( 'ABSPATH' ) || ! defined( 'WP_LOCAL_DEV' ) || ! WP_LOCAL_DEV ) {
 	echo "Run with wp eval-file on a local development site (WP_LOCAL_DEV).\n";
@@ -26,7 +28,7 @@ $check = static function ( $label, $pass ) use ( &$ok ) {
 	$ok = $ok && $pass;
 };
 $t = array();
-foreach ( array( 'accounts', 'account_pairs', 'companies', 'sales_leads', 'sales_people', 'sessions', 'events', 'form_submissions', 'chat_conversations', 'basket_recovery' ) as $name ) {
+foreach ( array( 'accounts', 'account_pairs', 'contacts', 'companies', 'sales_leads', 'sales_people', 'sessions', 'events', 'form_submissions', 'chat_conversations', 'basket_recovery' ) as $name ) {
 	$t[ $name ] = Schema::table_name( $name );
 }
 if ( array( 'InnoDB' ) !== $wpdb->get_col( "SELECT DISTINCT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('" . implode( "','", $t ) . "')" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
@@ -150,6 +152,21 @@ try {
 	$check( 'a weak match is not shown as the company visiting', false === strpos( $text, 'Zz weak page' ) );
 	$check( 'an unfinished basket shows, an ordered one does not', false !== strpos( $text, 'Zz left behind' ) && false === strpos( $text, 'Zz bought' ) );
 	$check( 'people are gathered', in_array( 'jo@zzwidgets.test', wp_list_pluck( $detail['contacts'], 'email' ), true ) );
+	$add( 'form_submissions', array( 'company_id' => $a, 'contact_name' => 'Zz Jo', 'contact_email' => 'JO@zzwidgets.test', 'fields' => wp_json_encode( array( 'Job title' => 'Zz Buyer', 'job_history' => 'no' ) ), 'created_at' => '2025-01-02 09:00:00' ) );
+	$contacts = new Contacts();
+	$who      = static function ( string $by, string $value ) use ( $contacts, $a ): array { return array_values( array_filter( $contacts->for_companies( array( $a ), array( 'zzwidgets.test' ) ), static function ( $one ) use ( $by, $value ) { return $one[ $by ] === $value; } ) ); };
+	$jo       = $who( 'email', 'jo@zzwidgets.test' );
+	$check( 'one person from a lead and a form, with role, first date and both sources', 1 === count( $jo ) && 'Zz Buyer' === $jo[0]['role'] && '2025-01-02 09:00:00' === $jo[0]['first'] && in_array( 'form', $jo[0]['sources'], true ) && in_array( 'lead', $jo[0]['sources'], true ) );
+	$id = $contacts->save( array( $a ), array( 'email' => 'jo@zzwidgets.test', 'role' => 'Zz Director' ) );
+	$jo = $who( 'email', 'jo@zzwidgets.test' );
+	$check( 'a typed role wins, and the name from the lead stays', 1 === count( $jo ) && 'Zz Director' === $jo[0]['role'] && 'Zz Jo' === $jo[0]['name'] );
+	$check( 'saving the same person again changes one row', $id === $contacts->save( array( $a ), array( 'email' => 'Jo@zzwidgets.test', 'role' => 'Zz Owner' ) ) );
+	$sam = $contacts->save( array( $a ), array( 'name' => 'Zz Sam', 'role' => 'Site manager' ) );
+	$check( 'someone can be added with only a name', array( 'added' ) === ( $who( 'name', 'Zz Sam' )[0]['sources'] ?? null ) );
+	$check( 'a bad email or an empty person is refused', is_wp_error( $contacts->save( array( $a ), array( 'name' => 'x', 'email' => 'nope' ) ) ) && is_wp_error( $contacts->save( array( $a ), array( 'role' => 'x' ) ) ) );
+	$check( 'another account cannot remove them', ! $contacts->remove( array( $e ), (int) $sam ) && $contacts->remove( array( $a ), (int) $sam ) && ! $who( 'name', 'Zz Sam' ) );
+	$privacy = new Privacy();
+	$check( 'the export and erase tools cover them', 1 === count( $privacy->export_contacts( 'jo@zzwidgets.test' )['data'] ) && $privacy->erase_contacts( 'jo@zzwidgets.test' )['items_removed'] && ! $privacy->export_contacts( 'jo@zzwidgets.test' )['data'] );
 	$row  = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$t['sales_leads']} WHERE id = %d", $la ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	$text = wp_json_encode( ( new Timeline() )->for_lead( $row ) );
 	$check( 'a lead goes back to the same browser\'s first visit, and no one else\'s', false !== strpos( $text, 'Zz first page' ) && false === strpos( $text, 'Zz weak page' ) );

@@ -10,7 +10,7 @@ namespace ACE\AdaptiveCustomerEngagement\Database;
 defined( 'ABSPATH' ) || exit;
 
 final class Schema {
-	public const SCHEMA_VERSION        = '0.1.25';
+	public const SCHEMA_VERSION        = '0.1.26';
 	public const SCHEMA_VERSION_OPTION = 'ace_schema_version';
 
 	/**
@@ -453,6 +453,22 @@ final class Schema {
 			KEY owner_id (owner_id)
 		) {$collate};";
 
+		// People added to an account by hand, and roles typed in. Everyone else is read from leads, forms, chats and orders.
+		$tables[] = 'CREATE TABLE ' . self::table_name( 'contacts' ) . " (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			company_id BIGINT UNSIGNED NOT NULL,
+			name VARCHAR(150) NOT NULL DEFAULT '',
+			role VARCHAR(100) NOT NULL DEFAULT '',
+			email VARCHAR(190) NOT NULL DEFAULT '',
+			phone VARCHAR(50) NOT NULL DEFAULT '',
+			added_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY  (id),
+			KEY company_id (company_id),
+			KEY email (email)
+		) {$collate};";
+
 		// Pairs of companies somebody has said are not the same.
 		$tables[] = 'CREATE TABLE ' . self::table_name( 'account_pairs' ) . " (
 			low_id BIGINT UNSIGNED NOT NULL,
@@ -625,6 +641,7 @@ final class Schema {
 			self::table_name( 'prospect_marks' ),
 			self::table_name( 'accounts' ),
 			self::table_name( 'account_pairs' ),
+			self::table_name( 'contacts' ),
 		);
 	}
 

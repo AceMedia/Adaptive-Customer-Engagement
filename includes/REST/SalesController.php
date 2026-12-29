@@ -9,6 +9,7 @@ namespace ACE\AdaptiveCustomerEngagement\REST;
 
 use ACE\AdaptiveCustomerEngagement\Database\Schema;
 use ACE\AdaptiveCustomerEngagement\Sales\Accounts;
+use ACE\AdaptiveCustomerEngagement\Sales\Contacts;
 use ACE\AdaptiveCustomerEngagement\Sales\LeadRouter;
 use ACE\AdaptiveCustomerEngagement\Sales\Prospects;
 use ACE\AdaptiveCustomerEngagement\Sales\Report;
@@ -263,7 +264,7 @@ final class SalesController {
 		return is_wp_error( $id ) ? $id : rest_ensure_response( $accounts->detail( $id ) );
 	}
 
-	/** Change the owner or next step, or join, separate or keep two accounts apart. */
+	/** Change the owner, next step or people, or join, separate or keep two accounts apart. */
 	public function save_account( WP_REST_Request $request ) {
 		$accounts = new Accounts( $this->sales );
 		$id       = absint( $request['id'] );
@@ -274,6 +275,13 @@ final class SalesController {
 			$id = $accounts->separate( absint( $data['separate'] ) );
 		} elseif ( isset( $data['apart'] ) ) {
 			$accounts->keep_apart( $id, absint( $data['apart'] ) );
+		} elseif ( isset( $data['contact'] ) || isset( $data['remove_contact'] ) ) {
+			$members = $accounts->members( $id );
+			$known   = $accounts->save( $id, array() );
+			$saved   = is_wp_error( $known ) ? $known : ( isset( $data['contact'] ) ? ( new Contacts() )->save( $members, (array) $data['contact'] ) : ( new Contacts() )->remove( $members, absint( $data['remove_contact'] ) ) );
+			if ( is_wp_error( $saved ) ) {
+				return $saved;
+			}
 		} else {
 			$id = $accounts->save( $id, $data );
 		}

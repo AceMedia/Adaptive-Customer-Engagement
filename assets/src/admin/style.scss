@@ -1717,6 +1717,8 @@ body.ace-sales-resizing { cursor: col-resize; user-select: none; }
 	&__filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
 	&__columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 	&__columns form { display: grid; gap: 12px; }
+	&__person { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; margin-top: 12px; }
+	&__person > .ace-accounts__buttons { grid-column: 1 / -1; }
 	&__name { min-width: 160px; overflow-wrap: anywhere; }
 	&__buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 	&__list { margin: 12px 0 0; }
@@ -1751,4 +1753,9 @@ body.ace-sales-resizing { cursor: col-resize; user-select: none; }
 	&__facts { display: grid; gap: 12px 24px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); margin: 0; }
 	&__facts dt { color: #50575e; }
 	&__facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+	&__warning.components-notice { margin: 0 0 16px; }
+	&__more { margin-top: 16px; }
+	&__more h4 { margin: 0 0 6px; }
+	&__more ul { margin: 0; }
+	&__more li { margin: 0 0 8px; overflow-wrap: anywhere; }
 }

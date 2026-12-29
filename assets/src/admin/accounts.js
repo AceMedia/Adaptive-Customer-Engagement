@@ -10,6 +10,62 @@ const ALL = { search: '', owner: '', show: '' };
 const day = ( date ) => date ? when( `${ date } 12:00:00`, false ) : '';
 const today = () => new Date( Date.now() - new Date().getTimezoneOffset() * 60000 ).toISOString().slice( 0, 10 );
 
+const SOURCES = {
+	form: __( 'Form', TD ),
+	chat: __( 'Chat', TD ),
+	order: __( 'Order', TD ),
+	lead: __( 'Lead', TD ),
+	added: __( 'Added by hand', TD ),
+};
+const NOBODY = { id: 0, name: '', role: '', email: '', phone: '' };
+
+/** The people at a company, where each came from, and a form to add one or set their role. */
+function People( { contacts, busy, change } ) {
+	const [ edit, setEdit ] = useState( null );
+	const set = ( key ) => ( value ) => setEdit( { ...edit, [ key ]: value } );
+	const save = async ( event ) => {
+		event.preventDefault();
+		if ( await change( { contact: { id: edit.id, name: edit.name, role: edit.role, email: edit.email, phone: edit.phone } }, __( 'Person saved.', TD ) ) ) {
+			setEdit( null );
+		}
+	};
+	const known = edit && ( edit.email || edit.phone ) && edit.sources && ! edit.sources.includes( 'added' );
+	return (
+		<Card><CardBody>
+			<h3>{ __( 'People', TD ) }</h3>
+			{ ! contacts.length && <p className="ace-accounts__hint">{ __( 'Nobody yet. People appear here when they send a form, chat or order.', TD ) }</p> }
+			<ul className="ace-accounts__list">
+				{ contacts.map( ( person, index ) => (
+					<li key={ person.email || person.phone || person.id || index }>
+						<span>
+							{ person.name && <strong>{ person.name }</strong> }{ person.role && ( person.name ? `, ${ person.role }` : person.role ) }
+							{ ( person.name || person.role ) && ( person.email || person.phone ) && <br /> }
+							{ person.email && <a href={ `mailto:${ person.email }` }>{ person.email }</a> } { person.phone && <a href={ `tel:${ person.phone.replace( /[^\d+]/g, '' ) }` }>{ person.phone }</a> }
+							<br /><small>{ person.sources.map( ( one ) => SOURCES[ one ] || one ).join( ', ' ) } · { when( person.first, false ) === when( person.seen, false ) ? when( person.seen, false ) : sprintf( /* translators: 1: first date, 2: latest date */ __( 'first %1$s, last %2$s', TD ), when( person.first, false ), when( person.seen, false ) ) }</small>
+						</span>
+						<span className="ace-accounts__buttons">
+							<Button variant="secondary" disabled={ busy } aria-label={ sprintf( /* translators: %s: person's name */ __( 'Edit %s', TD ), person.name || person.email || person.phone ) } onClick={ () => setEdit( { ...NOBODY, ...person } ) }>{ __( 'Edit', TD ) }</Button>
+							{ person.id > 0 && <Button variant="tertiary" isDestructive disabled={ busy } onClick={ () => change( { remove_contact: person.id }, person.sources.includes( 'added' ) ? __( 'Person removed.', TD ) : __( 'Your changes were removed. They still show from their own enquiry or order.', TD ) ) }>{ person.sources.includes( 'added' ) ? __( 'Remove', TD ) : __( 'Undo changes', TD ) }</Button> }
+						</span>
+					</li>
+				) ) }
+			</ul>
+			{ edit ? (
+				<form className="ace-accounts__person" onSubmit={ save }>
+					<TextControl __nextHasNoMarginBottom label={ __( 'Name', TD ) } maxLength={ 150 } value={ edit.name } onChange={ set( 'name' ) } />
+					<TextControl __nextHasNoMarginBottom label={ __( 'Role', TD ) } maxLength={ 100 } value={ edit.role } onChange={ set( 'role' ) } />
+					<TextControl __nextHasNoMarginBottom type="email" label={ __( 'Email', TD ) } value={ edit.email } disabled={ !! known } onChange={ set( 'email' ) } />
+					<TextControl __nextHasNoMarginBottom type="tel" label={ __( 'Phone', TD ) } maxLength={ 50 } value={ edit.phone } disabled={ !! known && ! edit.email } onChange={ set( 'phone' ) } />
+					<div className="ace-accounts__buttons">
+						<Button type="submit" variant="primary" disabled={ busy }>{ __( 'Save person', TD ) }</Button>
+						<Button variant="tertiary" onClick={ () => setEdit( null ) }>{ __( 'Cancel', TD ) }</Button>
+					</div>
+				</form>
+			) : <div className="ace-accounts__buttons"><Button variant="secondary" disabled={ busy } onClick={ () => setEdit( NOBODY ) }>{ __( 'Add a person', TD ) }</Button></div> }
+		</CardBody></Card>
+	);
+}
+
 function Account( { id, request, companyUrl, back } ) {
 	const [ one, setOne ] = useState( null );
 	const [ step, setStep ] = useState( { next_step: '', next_on: '' } );
@@ -33,6 +89,7 @@ function Account( { id, request, companyUrl, back } ) {
 		};
 	}, [ id ] );
 	const change = async ( data, done ) => {
+		let saved = false;
 		setBusy( true );
 		setFailed( '' );
 		setSaid( '' );
@@ -40,10 +97,12 @@ function Account( { id, request, companyUrl, back } ) {
 			// A next step being typed is kept when something else is saved.
 			show( await request( `/admin/accounts/${ one.id }`, { method: 'PUT', body: JSON.stringify( data ) } ), ! ( 'next_step' in data ) );
 			setSaid( done );
+			saved = true;
 		} catch ( failure ) {
 			setFailed( failure.message || __( 'That change could not be saved. Try again.', TD ) );
 		}
 		setBusy( false );
+		return saved;
 	};
 	return (
 		<div className="ace-accounts">
@@ -93,16 +152,7 @@ function Account( { id, request, companyUrl, back } ) {
 							<Profile profile={ one.profile } />
 						</CardBody></Card>
 					) }
-					{ one.contacts.length > 0 && (
-						<Card><CardBody>
-							<h3>{ __( 'People', TD ) }</h3>
-							<ul className="ace-accounts__list">
-								{ one.contacts.map( ( person, index ) => (
-									<li key={ index }><span>{ person.name && <strong>{ person.name } </strong> }{ person.email && <a href={ `mailto:${ person.email }` }>{ person.email }</a> } { person.phone && <a href={ `tel:${ person.phone.replace( /[^\d+]/g, '' ) }` }>{ person.phone }</a> }</span><small>{ when( person.seen, false ) }</small></li>
-								) ) }
-							</ul>
-						</CardBody></Card>
-					) }
+					<People key={ `people-${ one.id }` } contacts={ one.contacts } busy={ busy } change={ change } />
 					<Card><CardBody>
 						<h3>{ __( 'What has happened', TD ) }</h3>
 						<History key={ one.id } items={ one.history } />

@@ -82,6 +82,8 @@ Yes. Set an address under Sales territories, Leads, Lead settings and each new l
 == Changelog ==
 
 = Unreleased =
+* People on each company account: who they are, their role, where they came from and when. Add someone by hand or set a role. Covered by the personal data export and erase tools.
+* Company accounts can show ownership, filing dates, warnings, public contracts and other sites, when an add-on supplies them.
 * Leads inbox with search, filters, notes and won or lost outcomes.
 * Leads, Prospects and Business Data have their own menu items. Dashboard widgets start at the top of the third column.
 * Past enquiries and unpaid orders can be added as leads, with their own dates and no emails: `wp ace-engagement import-history` (add `--apply` to save).
